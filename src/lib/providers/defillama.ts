@@ -114,6 +114,11 @@ async function getJson<T>(
 
     if (response.ok) {
       try {
+        if (options.allowMissingCurrentMetrics && url.pathname.startsWith("/tvl/")) {
+          const body = (await response.text()).trim();
+          // DeFiLlama may answer 200 with an empty body for protocols without current TVL.
+          return { body: body === "" ? null : JSON.parse(body) as T, attempts: attempt };
+        }
         return { body: (await response.json()) as T, attempts: attempt };
       } catch {
         // Not retried: a body that exceeded its budget once would multiply the run time.

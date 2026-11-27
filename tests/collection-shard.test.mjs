@@ -38,13 +38,23 @@ const provider = new DefiLlamaFundamentalsProvider({
   allowMissingCurrentMetrics: true,
   sleep: async () => {},
   fetchImpl: async (url) => {
+    if (url.pathname.endsWith("/fees-only")) {
+      if (url.pathname.startsWith("/tvl/")) return new Response("");
+      return Response.json({ defillamaId: "2", total24h: 42 });
+    }
     if (url.pathname.startsWith("/tvl/")) return Response.json(123);
     return new Response("Fees for example not found, please visit /overview/fees to see available protocols", { status: 400 });
   },
 });
-const [snapshot] = await provider.fetchSnapshots([{ tokenId: "example", chainId: "ethereum", externalAssetId: "example", recordId: "1" }]);
+const [snapshot, feesOnly] = await provider.fetchSnapshots([
+  { tokenId: "example", chainId: "ethereum", externalAssetId: "example", recordId: "1" },
+  { tokenId: "fees-only", chainId: "ethereum", externalAssetId: "fees-only", recordId: "2" },
+]);
 assert.deepEqual(snapshot.observations.map(({ metricId, status, value }) => [metricId, status, value]), [
   ["tvl_usd", "available", 123], ["fees_24h_usd", "unavailable", null], ["revenue_24h_usd", "unavailable", null],
 ]);
+assert.deepEqual(feesOnly.observations.map(({ metricId, status, value }) => [metricId, status, value]), [
+  ["tvl_usd", "unavailable", null], ["fees_24h_usd", "available", 42], ["revenue_24h_usd", "available", 42],
+]);
 assert.deepEqual(provider.lastFetchFailures, []);
-console.log("PASS a shard B protocol keeps current TVL when DeFiLlama has no fees or revenue summary");
+console.log("PASS shard B retains current metrics when DeFiLlama reports a missing field");
