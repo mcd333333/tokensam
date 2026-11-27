@@ -1,3 +1,4 @@
+import { collectionShard } from "../../data/collection-shard.ts";
 import { fetchExchangeVolumes, EXCHANGE_REQUEST_INTERVAL_MS } from "./coingecko-exchanges.ts";
 import { CoinGeckoApiError } from "./coingecko.ts";
 import { fetchAllExchangeLogos } from "./coingecko-exchange-logos.ts";
@@ -60,8 +61,9 @@ export async function runExchangeCollection(
   let callsThisMonth = (usageResult.data as { calls?: number } | null)?.calls ?? 0;
   const fetchedAt = new Map((snapshotsResult.data as { token_id: string; fetched_at: string }[]).map((row) => [row.token_id, Date.parse(row.fetched_at)]));
   // Never-fetched tokens first, then the stalest snapshots; anything fresher than the refresh age is skipped.
+  const { tokenIds } = collectionShard();
   const due = (mappingsResult.data as { token_id: string; external_asset_id: string }[])
-    .filter((row) => row.external_asset_id && ((fetchedAt.get(row.token_id) ?? 0) < LOGO_BACKFILL_CUTOFF_MS || now.getTime() - (fetchedAt.get(row.token_id) ?? 0) >= EXCHANGE_REFRESH_AFTER_MS))
+    .filter((row) => tokenIds.has(row.token_id) && row.external_asset_id && ((fetchedAt.get(row.token_id) ?? 0) < LOGO_BACKFILL_CUTOFF_MS || now.getTime() - (fetchedAt.get(row.token_id) ?? 0) >= EXCHANGE_REFRESH_AFTER_MS))
     .sort((a, b) => (fetchedAt.get(a.token_id) ?? 0) - (fetchedAt.get(b.token_id) ?? 0));
 
   const result: ExchangeCollectionResult = {

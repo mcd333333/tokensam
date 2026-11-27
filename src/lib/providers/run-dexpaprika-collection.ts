@@ -1,3 +1,4 @@
+import { collectionShard } from "../../data/collection-shard.ts";
 import { dexPoolAssets, onchainIdentityFor } from "../../data/onchain-identity.ts";
 import { DEXPAPRIKA_PROVIDER_ID, buildDexPaprikaSnapshot, fetchTokenStats, type DexPaprikaAsset } from "./dexpaprika.ts";
 import {
@@ -74,7 +75,9 @@ export async function runDexPaprikaCollection(
   const stamps = new Map((rowsResult.data as { token_id: string; pools_at: string | null; stats_at: string | null }[])
     .map((row) => [row.token_id, { poolsAt: row.pools_at ? Date.parse(row.pools_at) : 0, statsAt: row.stats_at ? Date.parse(row.stats_at) : 0 }]));
 
+  const { tokenIds } = collectionShard();
   const due = dexPoolAssets
+    .filter((asset) => tokenIds.has(asset.tokenId))
     .filter((asset) => now.getTime() - (stamps.get(asset.tokenId)?.statsAt ?? 0) >= DEX_STATS_REFRESH_AFTER_MS)
     .sort((a, b) => (stamps.get(a.tokenId)?.statsAt ?? 0) - (stamps.get(b.tokenId)?.statsAt ?? 0));
 

@@ -2,7 +2,10 @@ import { demoTokens } from "./demo-tokens.ts";
 import { onchainTokenMappings } from "./onchain-token-mappings.ts";
 import { nativeTokenIds } from "./coingecko-token-mappings.ts";
 
+export type TokenShard = "a" | "b";
+
 export type CanonicalTokenDefinition = {
+  shard: TokenShard;
   id: string;
   name: string;
   symbol: string;
@@ -17,7 +20,9 @@ export type CanonicalTokenDefinition = {
 const chainIdFromName = (chainName: string) => chainName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const dexByTokenId = new Map(onchainTokenMappings.map((mapping) => [mapping.tokenId, mapping]));
 
-const originalTwenty: CanonicalTokenDefinition[] = demoTokens.map((token) => {
+type ExistingTokenDefinition = Omit<CanonicalTokenDefinition, "shard">;
+
+const originalTwenty: ExistingTokenDefinition[] = demoTokens.map((token) => {
   const isNative = nativeTokenIds.has(token.id);
   const dex = dexByTokenId.get(token.id);
   return {
@@ -40,7 +45,7 @@ const originalTwenty: CanonicalTokenDefinition[] = demoTokens.map((token) => {
  * Contract-bearing entries use that exact coin ID + platform address.
  * Native-chain assets intentionally have no contract address.
  */
-const additionalThirty: CanonicalTokenDefinition[] = [
+const additionalThirty: ExistingTokenDefinition[] = [
   { id: "ethereum-usdt", name: "Tether", symbol: "USDT", chainId: "ethereum", chainName: "Ethereum", category: "Stablecoin", isNative: false, contractAddress: "0xdac17f958d2ee523a2206206994597c13d831ec7", identityNote: "Ethereum Tether contract; other-chain USDT deployments remain distinct assets." },
   { id: "ethereum-usdc", name: "USDC", symbol: "USDC", chainId: "ethereum", chainName: "Ethereum", category: "Stablecoin", isNative: false, contractAddress: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", identityNote: "Ethereum USDC contract; other-chain USDC deployments remain distinct assets." },
   { id: "ethereum-wbtc", name: "Wrapped Bitcoin", symbol: "WBTC", chainId: "ethereum", chainName: "Ethereum", category: "Wrapped asset", isNative: false, contractAddress: "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599", identityNote: "Ethereum WBTC contract; this is the wrapped token, not native Bitcoin." },
@@ -82,7 +87,7 @@ const additionalThirty: CanonicalTokenDefinition[] = [
  * Toncoin)", symbol GRAM). Native assets carry no contract address; bridged and
  * wrapped representations on other chains are distinct assets, never merged.
  */
-const phase15Fifty: CanonicalTokenDefinition[] = [
+const phase15Fifty: ExistingTokenDefinition[] = [
   // Native Layer 1 / chain assets
   { id: "ton-gram", name: "Gram (prev. Toncoin)", symbol: "GRAM", chainId: "ton", chainName: "TON", category: "Layer 1", isNative: true, contractAddress: null, identityNote: "Native TON-chain asset (CoinGecko renamed Toncoin to Gram); the Ethereum and BNB Chain representations are not used." },
   { id: "hedera-hbar", name: "Hedera", symbol: "HBAR", chainId: "hedera", chainName: "Hedera", category: "Layer 1", isNative: true, contractAddress: null, identityNote: "Native Hedera asset; wrapped HBAR is not substituted." },
@@ -153,7 +158,7 @@ const phase15Fifty: CanonicalTokenDefinition[] = [
  * up; on-chain DEX market-structure data is unavailable by design until a
  * contract address is verified and added.
  */
-const phase16OneThirtyEight: CanonicalTokenDefinition[] = [
+const phase16OneThirtyEight: ExistingTokenDefinition[] = [
   { id: "fantom-ftm", name: "Fantom", symbol: "FTM", chainId: "fantom", chainName: "Fantom", category: "Layer 1", isNative: true, contractAddress: null, identityNote: "Native FTM asset on Fantom; wrapped or bridged representations are not substituted." },
   { id: "eos-eos", name: "EOS", symbol: "EOS", chainId: "eos", chainName: "EOS", category: "Layer 1", isNative: true, contractAddress: null, identityNote: "Native EOS asset on EOS; wrapped or bridged representations are not substituted." },
   { id: "iota-iota", name: "IOTA", symbol: "IOTA", chainId: "iota", chainName: "IOTA", category: "Layer 1", isNative: true, contractAddress: null, identityNote: "Native IOTA asset on IOTA; wrapped or bridged representations are not substituted." },
@@ -328,7 +333,8 @@ export const canonicalTokens: CanonicalTokenDefinition[] = [
   ...additionalThirty,
   ...phase15Fifty,
   ...phase16OneThirtyEight,
-].filter((token) => !retiredCanonicalSymbols.has(token.symbol.toUpperCase()));
+].filter((token) => !retiredCanonicalSymbols.has(token.symbol.toUpperCase()))
+  .map((token) => ({ ...token, shard: "a" }));
 export const additionalCanonicalTokens = additionalThirty;
 export const phase15CanonicalTokens = phase15Fifty;
 export const phase16CanonicalTokens = phase16OneThirtyEight;

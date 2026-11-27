@@ -1,4 +1,4 @@
-import { canonicalTokens } from "../../data/canonical-tokens.ts";
+import { collectionShard } from "../../data/collection-shard.ts";
 import { defillamaCoinsIdentifier } from "../../data/provider-coverage.ts";
 import { getDefiLlamaConfig } from "./defillama.ts";
 import { DEFILLAMA_COINS_PROVIDER_ID, fetchCoinsSnapshots } from "./defillama-coins.ts";
@@ -20,7 +20,7 @@ export async function runDefiLlamaCoinsCollection(
   options: { tokenIds?: string[]; env?: Record<string, string | undefined>; fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void>; now?: () => Date } = {},
 ) {
   getDefiLlamaConfig(options.env);
-  const tokens = canonicalTokens.filter((token) => !options.tokenIds || options.tokenIds.includes(token.id));
+  const tokens = collectionShard(options.env).tokens.filter((token) => !options.tokenIds || options.tokenIds.includes(token.id));
   const assets: ProviderAsset[] = tokens.flatMap((token) => {
     const key = defillamaCoinsIdentifier(token);
     return key ? [{ tokenId: token.id, chainId: token.chainId, externalAssetId: key }] : [];

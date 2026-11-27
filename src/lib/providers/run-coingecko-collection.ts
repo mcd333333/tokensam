@@ -1,4 +1,5 @@
-import { canonicalTokens } from "../../data/canonical-tokens.ts";
+import type { CanonicalTokenDefinition } from "../../data/canonical-tokens.ts";
+import { collectionShard } from "../../data/collection-shard.ts";
 import { coingeckoTokenIds } from "../../data/coingecko-token-mappings.ts";
 import { CoinGeckoMarketDataProvider, getCoinGeckoConfig } from "./coingecko.ts";
 import { persistProviderSnapshots } from "./persist-snapshots.ts";
@@ -47,8 +48,8 @@ function throwOnSupabaseError(error: { message: string } | null, action: string)
   if (error) throw new Error(`Supabase ${action} failed: ${error.message}`);
 }
 
-function canonicalRows() {
-  return canonicalTokens.map((token) => {
+function canonicalRows(tokens: CanonicalTokenDefinition[]) {
+  return tokens.map((token) => {
     const externalAssetId = coingeckoTokenIds[token.id];
     if (!externalAssetId) throw new Error(`Missing explicit CoinGecko ID mapping for ${token.id}.`);
     return {
@@ -87,8 +88,8 @@ async function timedUpsert(
 async function prepareDatabase(
   client: ReturnType<typeof import("../supabase/admin").createSupabaseAdminClient>,
   diagnostics: CollectorDiagnostics,
+  rows: ReturnType<typeof canonicalRows>,
 ) {
-  const rows = canonicalRows();
   const chains = [...new Map(rows.map(({ token, chainId }) => [chainId, { id: chainId, name: token.chainName }])).values()];
 
   const [{ error: chainsError }, { error: providerError }, { error: metricsError }] = await Promise.all([
@@ -164,7 +165,8 @@ export async function runCoinGeckoCollection(
   diagnostics.declareStages(COINGECKO_STAGES);
 
   const config = getCoinGeckoConfig(options.env);
-  const rows = canonicalRows();
+  const { shard, tokens } = collectionShard(options.env);
+  const rows = canonicalRows(tokens);
   const assets: ProviderAsset[] = rows.filter(({ token }) => !options.tokenIds || options.tokenIds.includes(token.id)).map(({ token, chainId, externalAssetId }) => ({
     tokenId: token.id,
     chainId,
@@ -194,7 +196,7 @@ export async function runCoinGeckoCollection(
 
   const prepareDbStart = Date.now();
   diagnostics.start("coingecko.prepareDatabase");
-  await prepareDatabase(client, diagnostics);
+  await prepareDatabase(client, diagnostics, rows);
   diagnostics.end("coingecko.prepareDatabase");
   const prepareDbMs = Date.now() - prepareDbStart;
   const persistStart = Date.now();
@@ -210,6 +212,7 @@ export async function runCoinGeckoCollection(
   const { timingMs: persistTimingMs, ...persistCounts } = persisted;
   return {
     provider: "coingecko",
+    tokenShard: shard,
     mappedAssets: assets.length,
     returnedAssets: snapshots.length,
     missingAssetIds,

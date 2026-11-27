@@ -1,3 +1,4 @@
+import { collectionShard } from "../../data/collection-shard.ts";
 import { CALCULATED_METRICS, calculateAllMetrics, type CalculatedMetricRow, type ObservationInput, type TokenInput } from "./engine.ts";
 import { LATEST_READ_WINDOW_MS, mergeById, readPages } from "../data/observation-reads.ts";
 import { COINGECKO_MARKETS_ENDPOINT, reportedFdvFromRecords, type MarketFieldRecord } from "../data/token-logos.ts";
@@ -89,12 +90,13 @@ async function readEngineExternalInputs(client: SupabaseAdminClient, tokenIds: s
 }
 
 async function readTokens(client: SupabaseAdminClient): Promise<TokenInput[]> {
+  const { tokenIds } = collectionShard();
   const all: TokenInput[] = [];
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const { data, error } = await client.from("tokens").select("id,chain_id,name,symbol").order("id").range(offset, offset + PAGE_SIZE - 1);
     throwOnError(error, "read tokens");
     const page = (data ?? []) as TokenInput[];
-    all.push(...page);
+    all.push(...page.filter((token) => tokenIds.has(token.id)));
     if (page.length < PAGE_SIZE) return all;
   }
 }
@@ -203,8 +205,8 @@ export async function runMetricsCalculation(client: SupabaseAdminClient, now = n
 
   const tokens = await readTokens(client);
   const tokenIds = tokens.map((token) => token.id);
-  const observations = await readObservations(client, tokenIds, now);
-  const external = await readEngineExternalInputs(client, tokenIds);
+  const observations = tokenIds.length ? await readObservations(client, tokenIds, now) : [];
+  const external = tokenIds.length ? await readEngineExternalInputs(client, tokenIds) : {};
 
   const calculatedAt = now.toISOString();
   const rows = calculateAllMetrics(tokens, observations, external, calculatedAt);

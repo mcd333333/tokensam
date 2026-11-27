@@ -1,5 +1,6 @@
 import { createSupabaseAdminClient } from "../../../../lib/supabase/admin.ts";
 import { isAuthorizedRefreshRequest } from "../../../../lib/refresh/auth.ts";
+import { collectionShard } from "../../../../data/collection-shard.ts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -69,7 +70,8 @@ export async function GET(request: Request): Promise<Response> {
       .limit(200);
 
     if (error) throw new Error("RootData profiles could not be read from Supabase.");
-    const rows = (data ?? []) as ProfileDueRow[];
+    const { tokenIds } = collectionShard();
+    const rows = ((data ?? []) as ProfileDueRow[]).filter((row) => tokenIds.has(row.token_id));
     if (rows.length === 0) {
       return Response.json({ status: "not_initialized", refreshed: 0, detail: "Import the initial RootData profiles first." });
     }

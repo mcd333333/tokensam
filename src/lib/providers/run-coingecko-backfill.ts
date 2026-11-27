@@ -1,4 +1,4 @@
-import { canonicalTokens } from "../../data/canonical-tokens.ts";
+import { collectionShard } from "../../data/collection-shard.ts";
 import { coingeckoTokenIds } from "../../data/coingecko-token-mappings.ts";
 import { readLatestObservations } from "../data/observation-reads.ts";
 import { CoinGeckoApiError, MIN_REQUEST_INTERVAL_MS, getCoinGeckoConfig } from "./coingecko.ts";
@@ -65,7 +65,8 @@ export async function runCoinGeckoBackfill(
   const log = options.log ?? (() => {});
 
   log("Backfill diagnostics: CoinGecko configuration resolved; reading latest stored observations...");
-    const wanted = options.tokenIds ?? canonicalTokens.map((token) => token.id);
+  const canonicalTokens = collectionShard(options.env).tokens;
+  const wanted = options.tokenIds ?? canonicalTokens.map((token) => token.id);
   const unknown = wanted.filter((id) => !canonicalTokens.some((token) => token.id === id));
   if (unknown.length > 0) throw new Error(`Unknown canonical token ID(s): ${unknown.join(", ")}.`);
   if (wanted.length > MAX_BACKFILL_TOKENS) throw new Error(`At most ${MAX_BACKFILL_TOKENS} tokens per backfill run.`);

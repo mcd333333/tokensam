@@ -1,4 +1,4 @@
-import { canonicalTokens } from "../../data/canonical-tokens.ts";
+import { collectionShard } from "../../data/collection-shard.ts";
 import { coingeckoTokenIds } from "../../data/coingecko-token-mappings.ts";
 import { fetchMarketChart, normalizeMarketChartHistory } from "./coingecko-history.ts";
 import { getCoinGeckoConfig, MIN_REQUEST_INTERVAL_MS } from "./coingecko.ts";
@@ -209,8 +209,9 @@ export async function repairCoinGeckoDailyGaps(
   }));
   if (auditErrors.length === 3) throw new Error(`Supabase CoinGecko gap audits all failed: ${auditErrors.join("; ")}`);
 
-  const allGaps = [...priceGaps, ...otherGaps];
-  const allIntradayGaps = intradayRows.filter((gap) => gapMidnights(gap).length > 0);
+  const { tokens, tokenIds: shardIds } = collectionShard(options.env);
+  const allGaps = [...priceGaps, ...otherGaps].filter((gap) => shardIds.has(gap.token_id));
+  const allIntradayGaps = intradayRows.filter((gap) => shardIds.has(gap.token_id) && gapMidnights(gap).length > 0);
   const tokenIds = [...new Set([
     ...allGaps.map((gap) => gap.token_id),
     ...allIntradayGaps.map((gap) => gap.token_id),
@@ -226,7 +227,7 @@ export async function repairCoinGeckoDailyGaps(
   let requests = 0;
   let observations = 0;
   for (const tokenId of tokenIds) {
-    const token = canonicalTokens.find((item) => item.id === tokenId);
+    const token = tokens.find((item) => item.id === tokenId);
     const externalAssetId = token ? coingeckoTokenIds[token.id] : undefined;
     if (!token || !externalAssetId) continue;
 

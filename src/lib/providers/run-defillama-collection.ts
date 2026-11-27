@@ -1,3 +1,4 @@
+import { collectionShard } from "../../data/collection-shard.ts";
 import { defillamaProtocolMappings } from "../../data/defillama-protocol-mappings.ts";
 import { persistProviderSnapshots } from "./persist-snapshots.ts";
 import { DefiLlamaFundamentalsProvider, getDefiLlamaConfig, type DefiLlamaProtocolAsset } from "./defillama.ts";
@@ -29,7 +30,9 @@ export async function runDefiLlamaCollection(
   // This is intentionally checked before network calls or database writes.
   const config = getDefiLlamaConfig(options.env);
   const mode = options.mode ?? "current";
-  const selected = defillamaProtocolMappings.filter((mapping) => !options.tokenIds || options.tokenIds.includes(mapping.tokenId));
+  const { tokenIds } = collectionShard(options.env);
+  const shardMappings = defillamaProtocolMappings.filter((mapping) => tokenIds.has(mapping.tokenId));
+  const selected = shardMappings.filter((mapping) => !options.tokenIds || options.tokenIds.includes(mapping.tokenId));
   const assets: DefiLlamaProtocolAsset[] = selected.map((mapping) => ({
     tokenId: mapping.tokenId,
     chainId: mapping.chainId,
@@ -75,16 +78,7 @@ export async function runDefiLlamaCollection(
   // onConflict targets (provider_id,token_id): see the identical fix and rationale in
   // run-coingecko-collection.ts and run-defillama-coins-collection.ts.
   //
-  // Upserted one row at a time, not as a single batch: a single-batch upsert containing a
-  // mapping for a token that no longer exists in `tokens` (e.g. a retired canonical token
-  // whose defillamaProtocolMappings entry was never cleaned up) violates
-  // provider_token_mappings_token_id_chain_id_fkey and fails the WHOLE batch, which aborted
-  // mappings (and therefore every downstream snapshot persist, since this runs before
-  // persistProviderSnapshots) for every curated protocol on every scheduled run from
-  // 2026-10-23 11:55 onward -- discovered when ethereum-rpl's mapping outlived RPL's removal
-  // from canonical-tokens.ts. A failed mapping is recorded and skipped, the same per-asset
-  // isolation already applied to fetchSnapshots/fetchHistorySnapshots for the identical
-  // 2026-10-14 Aerodrome incident.
+  // Keep mapping failures isolated so one bad relation cannot block the rest of the batch.
   const mappingFailures: { tokenId: string; reason: string }[] = [];
   for (const mapping of mappings) {
     const { error } = await client
@@ -117,7 +111,7 @@ export async function runDefiLlamaCollection(
   return {
     provider: "defillama",
     mode,
-    mappedProtocols: defillamaProtocolMappings.length,
+    mappedProtocols: shardMappings.length,
     returnedProtocols: persistableSnapshots.length,
     unavailable,
     skipped,

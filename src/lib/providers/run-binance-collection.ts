@@ -1,4 +1,4 @@
-import { canonicalTokens } from "../../data/canonical-tokens.ts";
+import { collectionShard } from "../../data/collection-shard.ts";
 import { binanceSymbols } from "../../data/binance-token-mappings.ts";
 import { BinanceMarketDataProvider, getBinanceConfig } from "./binance.ts";
 import { persistProviderSnapshots } from "./persist-snapshots.ts";
@@ -27,8 +27,8 @@ function throwOnSupabaseError(error: { message: string } | null, action: string)
   if (error) throw new Error(`Supabase ${action} failed: ${error.message}`);
 }
 
-function mappedRows() {
-  return canonicalTokens
+function mappedRows(env?: Record<string, string | undefined>) {
+  return collectionShard(env).tokens
     .map((token) => ({ token, symbol: binanceSymbols[token.id] }))
     .filter((row): row is { token: typeof row.token; symbol: string } => Boolean(row.symbol));
 }
@@ -52,8 +52,8 @@ function mappedRows() {
 async function prepareDatabase(
   client: ReturnType<typeof import("../supabase/admin").createSupabaseAdminClient>,
   diagnostics: CollectorDiagnostics,
+  rows: ReturnType<typeof mappedRows>,
 ) {
-  const rows = mappedRows();
 
   diagnostics.start("binance.prepareDatabase.upsertProviderRegistry");
   const { error: providerError } = await client.from("data_providers").upsert(
@@ -105,7 +105,7 @@ export async function runBinanceCollection(
   diagnostics.declareStages(BINANCE_STAGES);
 
   const config = getBinanceConfig(options.env);
-  const rows = mappedRows();
+  const rows = mappedRows(options.env);
   const assets: ProviderAsset[] = rows
     .filter(({ token }) => !options.tokenIds || options.tokenIds.includes(token.id))
     .map(({ token, symbol }) => ({ tokenId: token.id, chainId: token.chainId, externalAssetId: symbol }));
@@ -134,7 +134,7 @@ export async function runBinanceCollection(
 
   const prepareDbStart = Date.now();
   diagnostics.start("binance.prepareDatabase");
-  await prepareDatabase(client, diagnostics);
+  await prepareDatabase(client, diagnostics, rows);
   diagnostics.end("binance.prepareDatabase");
   const prepareDbMs = Date.now() - prepareDbStart;
 

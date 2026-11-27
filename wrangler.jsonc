@@ -24,7 +24,8 @@
   "vars": {
     // The scheduler calls the app in-process; this only completes the request URLs it builds.
     "REFRESH_URL": "https://app.internal",
-    "COINGECKO_API_PLAN": "demo"
+    "COINGECKO_API_PLAN": "demo",
+    "TOKEN_SHARD": "a"
   },
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": true, "persist": true } },
   // Many small Supabase calls per request: run next to the database (Supabase project region

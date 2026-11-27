@@ -1,3 +1,4 @@
+import { collectionShard } from "../../data/collection-shard.ts";
 import { getDefiLlamaConfig } from "./defillama.ts";
 
 type SupabaseAdminClient = ReturnType<typeof import("../supabase/admin").createSupabaseAdminClient>;
@@ -148,8 +149,9 @@ export async function repairDefiLlamaDailyGaps(
   if (protocolResult.error) throw new Error(`Supabase DeFiLlama protocol gap lookup failed: ${protocolResult.error.message}`);
   if (coinResult.error) throw new Error(`Supabase DeFiLlama coins gap lookup failed: ${coinResult.error.message}`);
 
-  const protocolGaps = (protocolResult.data ?? []) as Gap[];
-  const coinGaps = (coinResult.data ?? []) as Gap[];
+  const { tokenIds } = collectionShard();
+  const protocolGaps = ((protocolResult.data ?? []) as Gap[]).filter((gap) => tokenIds.has(gap.token_id));
+  const coinGaps = ((coinResult.data ?? []) as Gap[]).filter((gap) => tokenIds.has(gap.token_id));
   const protocolTokenIds = [...new Set(protocolGaps.map((gap) => gap.token_id))].slice(0, MAX_PROTOCOL_TOKENS);
   const coinTokenIds = [...new Set(coinGaps.map((gap) => gap.token_id))].slice(0, MAX_COIN_PRICE_TOKENS);
 

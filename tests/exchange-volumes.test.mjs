@@ -88,7 +88,9 @@ function fakeClient({ mappings, snapshots = [], calls = 0 }) {
   return { client, state };
 }
 
-const mappings = Array.from({ length: 5 }, (_, index) => ({ token_id: `t${index}`, external_asset_id: `coin-${index}` }));
+const mappings = canonicalTokens.filter((token) => token.shard === "a").slice(0, 5).map((token, index) => ({
+  token_id: token.id, external_asset_id: `coin-${index}`,
+}));
 const fetchVolumes = async (coinId) => [{ id: "binance", name: "Binance", kind: "cex", volumeUsd: 10, pairs: 1 }];
 const baseOptions = { deadlineAt: Date.now() + 60_000, sleep: async () => {}, minIntervalMs: 0, fetchVolumes };
 
@@ -97,14 +99,14 @@ test("fetches never-fetched and stale tokens only, oldest first, up to the slice
   const { client, state } = fakeClient({
     mappings,
     snapshots: [
-      { token_id: "t0", fetched_at: new Date(now.getTime() - 3_600_000).toISOString() }, // fresh: skipped
-      { token_id: "t1", fetched_at: new Date(now.getTime() - EXCHANGE_REFRESH_AFTER_MS - 1).toISOString() },
+      { token_id: mappings[0].token_id, fetched_at: new Date(now.getTime() - 3_600_000).toISOString() }, // fresh: skipped
+      { token_id: mappings[1].token_id, fetched_at: new Date(now.getTime() - EXCHANGE_REFRESH_AFTER_MS - 1).toISOString() },
     ],
   });
   const result = await runExchangeCollection(client, { ...baseOptions, now, maxTokens: 3 });
   assert.equal(result.attempted, 3);
   assert.equal(result.stoppedReason, "slice_limit");
-  assert.ok(!state.upserts.some((row) => row.token_id === "t0"), "a fresh snapshot is not refetched");
+  assert.ok(!state.upserts.some((row) => row.token_id === mappings[0].token_id), "a fresh snapshot is not refetched");
   assert.equal(state.calls, 3, "each attempt is counted against the monthly cap");
 });
 
