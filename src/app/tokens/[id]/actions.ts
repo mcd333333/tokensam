@@ -2,7 +2,7 @@
 
 import { generateDeterministicAnalysis, type EngineGenerateResult } from "../../../lib/analysis/deterministic-service.ts";
 import { isCanonicalTokenId } from "../../../lib/analysis/research-context.ts";
-import { createSupabaseAdminClient } from "../../../lib/supabase/admin.ts";
+import { clientForToken } from "../../../lib/supabase/admin.ts";
 
 /**
  * Generate the "AI Report" for one token: the deterministic Deep Analysis Engine
@@ -17,7 +17,7 @@ import { createSupabaseAdminClient } from "../../../lib/supabase/admin.ts";
 export async function requestTokenAnalysis(tokenId: unknown): Promise<EngineGenerateResult> {
   if (!isCanonicalTokenId(tokenId)) return { ok: false, reason: "invalid_token", message: "Unknown token." };
   try {
-    return await generateDeterministicAnalysis(createSupabaseAdminClient(), tokenId);
+    return await generateDeterministicAnalysis(clientForToken(tokenId), tokenId);
   } catch (error) {
     console.error(`AI report generation failed for ${tokenId}:`, error);
     return { ok: false, reason: "error", message: "The AI report could not be generated. Please try again later." };

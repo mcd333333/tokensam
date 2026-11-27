@@ -2,7 +2,7 @@ import "server-only";
 
 import cryptoRankProfiles from "@/data/cryptorank-token-profiles.json";
 import investorLogos from "@/data/investor-logos.json";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { clientForToken } from "@/lib/supabase/admin";
 
 export type RootDataProfile = {
   token_id: string;
@@ -76,7 +76,7 @@ function getCryptoRankProfile(tokenId: string): RootDataProfile | null {
 
 export async function getRootDataProfile(tokenId: string): Promise<RootDataProfile | null> {
   try {
-    const { data, error } = await createSupabaseAdminClient()
+    const { data, error } = await clientForToken(tokenId)
       .from("rootdata_project_profiles")
       .select("token_id,rootdata_project_id,rootdata_project_name,token_symbol,rootdata_url,logo_url,establishment_date,tags,one_liner,description,website_url,social_media,total_funding,investors,static_collected_at,financial_collected_at")
       .eq("token_id", tokenId)

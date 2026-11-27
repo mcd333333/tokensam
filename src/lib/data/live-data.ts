@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createSupabaseAdminClient } from "../supabase/admin.ts";
+import { clientForToken, createShardBAdminClient, createSupabaseAdminClient, isShardBToken } from "../supabase/admin.ts";
 import { latestPerMetric, mergeById, readLatestObservations, readObservationWindow } from "./observation-reads.ts";
 import { readLivePrices } from "../providers/live-price-source.ts";
 import { onchainIdentityFor } from "../../data/onchain-identity.ts";
@@ -908,57 +908,84 @@ async function readRefreshStatus(client: SupabaseAdminClient, latestRows: DbObse
 // bursts.
 const DASHBOARD_CACHE_TTL_MS = 60_000;
 
-async function getLiveDashboardDataUncached(): Promise<{ tokens: DashboardToken[]; error: string | null; refreshStatus: RefreshStatusView | null }> {
+type DashboardData = { tokens: DashboardToken[]; error: string | null; refreshStatus: RefreshStatusView | null };
+
+async function readBothProjects<T>(
+  read: (client: SupabaseAdminClient, shardB: boolean) => Promise<T>,
+): Promise<[T, T | null]> {
+  const main = createSupabaseAdminClient();
+  refreshThrottleLevelInBackground(main);
+  const readShardB = async () => {
+    try {
+      const client = createShardBAdminClient(AbortSignal.timeout(10_000));
+      return client ? await read(client, true) : null;
+    } catch (error) {
+      console.error("Shard B data load failed:", error);
+      return null;
+    }
+  };
+  return Promise.all([read(main, false), readShardB()]);
+}
+
+async function readDashboardProject(client: SupabaseAdminClient, shardB: boolean) {
+  const [tokenResult, chainResult] = await Promise.all([
+    client.from("tokens").select("id,name,symbol,chain_id,contract_address,is_native,category,description").order("name"),
+    client.from("chains").select("id,name"),
+  ]);
+  if (tokenResult.error) throw tokenResult.error;
+  if (chainResult.error) throw chainResult.error;
+  const tokens = ((tokenResult.data ?? []) as DbToken[]).filter((token) => isShardBToken(token.id) === shardB);
+  if (tokens.length === 0) {
+    if (shardB) return { tokens: [], refreshStatus: null };
+    throw new Error("Canonical token registry is empty.");
+  }
+  const tokenIds = tokens.map((token) => token.id);
+  // 30-day TVL change needs DeFiLlama TVL around 30 days ago (plus baseline tolerance).
+  const tvlSince = new Date(Date.now() - (TVL_CHANGE_DAYS + TVL_BASELINE_TOLERANCE_DAYS + 1) * DAY_MS);
+  const latestRead = readLatest(client, tokenIds);
+  // Binance is fetched live (not read from Supabase) -- see fetchLiveBinanceObservations.
+  // Runs alongside the Supabase reads below rather than counting against their
+  // concurrency limit, since it is a direct Binance HTTP call, not another
+  // statement-timeout-sensitive Postgres query.
+  const binanceLiveRead = fetchLiveBinanceObservations(tokenIds);
+  // Bounded to 2 concurrent Supabase reads at a time: these six each hit PostgreSQL
+  // independently (latest observations, TVL history, logos, FDV, calculated metrics,
+  // 7D volume), and firing all of them at once was adding to the statement-timeout
+  // (57014) pressure seen under load. Each read already handles its own optional
+  // failure (falls back to empty/null data below) — only the concurrency changes.
+  const [latest, tvlHistory, logos, fdv, calculatedRows, volume7d] = await withConcurrencyLimit(2, [
+    () => latestRead,
+    () => readObservationWindow<DbObservation>(client, tokenIds, [{ providerId: "defillama", metricId: "tvl_usd" }], tvlSince).catch((error) => {
+      console.error("Dashboard TVL history read failed (30D TVL change shown as unavailable):", error);
+      return [] as DbObservation[];
+    }),
+    () => readTokenLogos(client, tokenIds),
+    () => readReportedFdv(client, tokenIds),
+    // Calculated columns are optional context: a failed read hides them instead of failing the page.
+    () => readDashboardCalculated(client, tokenIds).catch((error) => {
+      console.error("Dashboard calculated-metric read failed:", error);
+      return [] as DbCalculatedValue[];
+    }),
+    () => latestRead.then((rows) => readSevenDayVolumes(client, rows)),
+  ] satisfies Array<() => Promise<unknown>>) as [
+    DbObservation[], DbObservation[], Record<string, string>, Record<string, { value: number; supply: number | null; collectedAt: string }>, DbCalculatedValue[], Record<string, number>,
+  ];
+  const binanceLive = await binanceLiveRead;
+  const refreshStatus = shardB ? null : await readRefreshStatus(client, latest);
+  const baseTokens = buildDashboardTokens(tokens, (chainResult.data ?? []) as DbChain[], mergeById(latest, tvlHistory, binanceLive));
+  return {
+    tokens: attachDashboardExtras(baseTokens, { logos, calculated: latestCalculatedValues(calculatedRows), fdv, volume7d }),
+    refreshStatus,
+  };
+}
+
+async function getLiveDashboardDataUncached(): Promise<DashboardData> {
   try {
-    const client = createSupabaseAdminClient();
-    refreshThrottleLevelInBackground(client);
-    const [tokenResult, chainResult] = await Promise.all([
-      client.from("tokens").select("id,name,symbol,chain_id,contract_address,is_native,category,description").order("name"),
-      client.from("chains").select("id,name"),
-    ]);
-    if (tokenResult.error) throw tokenResult.error;
-    if (chainResult.error) throw chainResult.error;
-    const tokens = (tokenResult.data ?? []) as DbToken[];
-    if (tokens.length === 0) throw new Error("Canonical token registry is empty.");
-    const tokenIds = tokens.map((token) => token.id);
-    // 30-day TVL change needs DeFiLlama TVL around 30 days ago (plus baseline tolerance).
-    const tvlSince = new Date(Date.now() - (TVL_CHANGE_DAYS + TVL_BASELINE_TOLERANCE_DAYS + 1) * DAY_MS);
-    const latestRead = readLatest(client, tokenIds);
-    // Binance is fetched live (not read from Supabase) -- see fetchLiveBinanceObservations.
-    // Runs alongside the Supabase reads below rather than counting against their
-    // concurrency limit, since it is a direct Binance HTTP call, not another
-    // statement-timeout-sensitive Postgres query.
-    const binanceLiveRead = fetchLiveBinanceObservations(tokenIds);
-    // Bounded to 2 concurrent Supabase reads at a time: these six each hit PostgreSQL
-    // independently (latest observations, TVL history, logos, FDV, calculated metrics,
-    // 7D volume), and firing all of them at once was adding to the statement-timeout
-    // (57014) pressure seen under load. Each read already handles its own optional
-    // failure (falls back to empty/null data below) — only the concurrency changes.
-    const [latest, tvlHistory, logos, fdv, calculatedRows, volume7d] = await withConcurrencyLimit(2, [
-      () => latestRead,
-      () => readObservationWindow<DbObservation>(client, tokenIds, [{ providerId: "defillama", metricId: "tvl_usd" }], tvlSince).catch((error) => {
-        console.error("Dashboard TVL history read failed (30D TVL change shown as unavailable):", error);
-        return [] as DbObservation[];
-      }),
-      () => readTokenLogos(client, tokenIds),
-      () => readReportedFdv(client, tokenIds),
-      // Calculated columns are optional context: a failed read hides them instead of failing the page.
-      () => readDashboardCalculated(client, tokenIds).catch((error) => {
-        console.error("Dashboard calculated-metric read failed:", error);
-        return [] as DbCalculatedValue[];
-      }),
-      () => latestRead.then((rows) => readSevenDayVolumes(client, rows)),
-    ] satisfies Array<() => Promise<unknown>>) as [
-      DbObservation[], DbObservation[], Record<string, string>, Record<string, { value: number; supply: number | null; collectedAt: string }>, DbCalculatedValue[], Record<string, number>,
-    ];
-    const binanceLive = await binanceLiveRead;
-    const refreshStatus = await readRefreshStatus(client, latest);
-    const baseTokens = buildDashboardTokens(tokens, (chainResult.data ?? []) as DbChain[], mergeById(latest, tvlHistory, binanceLive));
-    return {
-      tokens: attachDashboardExtras(baseTokens, { logos, calculated: latestCalculatedValues(calculatedRows), fdv, volume7d }),
-      error: null,
-      refreshStatus,
-    };
+    const [main, secondary] = await readBothProjects(readDashboardProject);
+    const tokens = secondary?.tokens.length
+      ? [...main.tokens, ...secondary.tokens].sort((left, right) => left.name.localeCompare(right.name))
+      : main.tokens;
+    return { tokens, error: null, refreshStatus: main.refreshStatus };
   } catch (error) {
     console.error("Live dashboard data load failed:", error);
     return { tokens: [], error: "Live data is temporarily unavailable. No demo data is being shown.", refreshStatus: null };
@@ -976,7 +1003,7 @@ const PROFILE_CACHE_TTL_MS = 60_000;
 /** `client` is injectable so the AI analysis reads the same profile data through the caller's client. */
 async function getLiveTokenProfileUncached(
   tokenId: string,
-  client: SupabaseAdminClient = createSupabaseAdminClient(),
+  client: SupabaseAdminClient = clientForToken(tokenId),
   options: { includeLiveBinance?: boolean } = {},
 ): Promise<LiveTokenProfileData | null> {
   // The deterministic AI analysis engine (deterministic-service.ts, analysis/service.ts)
@@ -985,7 +1012,7 @@ async function getLiveTokenProfileUncached(
   // Those callers pass includeLiveBinance: false to skip the live Binance fetch below;
   // every other caller (the profile page itself) wants it, so it defaults on.
   const includeLiveBinance = options.includeLiveBinance ?? true;
-  refreshThrottleLevelInBackground(client);
+  if (!isShardBToken(tokenId)) refreshThrottleLevelInBackground(client);
   const { data: tokenData, error: tokenError } = await client.from("tokens")
     .select("id,name,symbol,chain_id,contract_address,is_native,category,description")
     .eq("id", tokenId).maybeSingle();
@@ -1205,44 +1232,47 @@ export function getLiveTokenProfileForAnalysis(tokenId: string, client: Supabase
  */
 const MOVERS_CACHE_TTL_MS = 60_000;
 
+async function readMoverTokens(client: SupabaseAdminClient, shardB: boolean): Promise<DashboardToken[]> {
+  const tokenResult = await client.from("tokens").select("id,name,symbol,chain_id,contract_address,is_native,category,description");
+  if (tokenResult.error) throw tokenResult.error;
+  const tokens = ((tokenResult.data ?? []) as DbToken[]).filter((token) => isShardBToken(token.id) === shardB);
+  const tokenIds = tokens.map((token) => token.id);
+  if (tokenIds.length === 0) return [];
+
+  // Avoid latest_token_metric_observations here: its DISTINCT ON view can
+  // scan the full append-only history under production load. CoinGecko refreshes
+  // every 15 minutes, so a six-hour window spans many refresh cycles while
+  // keeping this optional sidebar query bounded. The base-table index serves
+  // the token/provider/metric/time filters; selectMovers needs only these fields.
+  const sidebarSince = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
+  const recentRows: DbObservation[] = [];
+  const pageSize = 1000;
+  for (let offset = 0; ; offset += pageSize) {
+    const result = await client.from("token_metric_observations")
+      .select("id,token_id,provider_id,metric_id,value,status,observed_at,collected_at")
+      .in("token_id", tokenIds)
+      .eq("provider_id", "coingecko")
+      .in("metric_id", ["price_change_24h_pct", "volume_24h_usd"])
+      .is("excluded_reason", null)
+      .gte("observed_at", sidebarSince)
+      .order("token_id").order("provider_id").order("metric_id")
+      .order("observed_at", { ascending: false }).order("collected_at", { ascending: false }).order("id", { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (result.error) throw result.error;
+    const page = (result.data ?? []) as unknown as DbObservation[];
+    recentRows.push(...page);
+    if (page.length < pageSize) break;
+  }
+
+  const logos = await readTokenLogos(client, tokenIds);
+  const rows = buildDashboardTokens(tokens, [], latestPerMetric(recentRows));
+  return rows.map((token) => ({ ...token, logoUrl: logos[token.id] ?? null }));
+}
+
 async function getSidebarMoversUncached(): Promise<Movers | null> {
   try {
-    const client = createSupabaseAdminClient();
-    refreshThrottleLevelInBackground(client);
-    const tokenResult = await client.from("tokens").select("id,name,symbol,chain_id,contract_address,is_native,category,description");
-    if (tokenResult.error) throw tokenResult.error;
-    const tokens = (tokenResult.data ?? []) as DbToken[];
-    const tokenIds = tokens.map((token) => token.id);
-    if (tokenIds.length === 0) return selectMovers([]);
-
-    // Avoid latest_token_metric_observations here: its DISTINCT ON view can
-    // scan the full append-only history under production load. CoinGecko refreshes
-    // every 15 minutes, so a six-hour window spans many refresh cycles while
-    // keeping this optional sidebar query bounded. The base-table index serves
-    // the token/provider/metric/time filters; selectMovers needs only these fields.
-    const sidebarSince = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
-    const recentRows: DbObservation[] = [];
-    const pageSize = 1000;
-    for (let offset = 0; ; offset += pageSize) {
-      const result = await client.from("token_metric_observations")
-        .select("id,token_id,provider_id,metric_id,value,status,observed_at,collected_at")
-        .in("token_id", tokenIds)
-        .eq("provider_id", "coingecko")
-        .in("metric_id", ["price_change_24h_pct", "volume_24h_usd"])
-        .is("excluded_reason", null)
-        .gte("observed_at", sidebarSince)
-        .order("token_id").order("provider_id").order("metric_id")
-        .order("observed_at", { ascending: false }).order("collected_at", { ascending: false }).order("id", { ascending: false })
-        .range(offset, offset + pageSize - 1);
-      if (result.error) throw result.error;
-      const page = (result.data ?? []) as unknown as DbObservation[];
-      recentRows.push(...page);
-      if (page.length < pageSize) break;
-    }
-
-    const logos = await readTokenLogos(client, tokenIds);
-    const rows = buildDashboardTokens(tokens, [], latestPerMetric(recentRows));
-    return selectMovers(rows.map((token) => ({ ...token, logoUrl: logos[token.id] ?? null })));
+    const [main, secondary] = await readBothProjects(readMoverTokens);
+    return selectMovers([...main, ...(secondary ?? [])]);
   } catch (error) {
     console.error("Sidebar movers read failed (section hidden):", error);
     return null;

@@ -8,6 +8,10 @@ export const FRESHNESS_PROVIDERS: FreshnessProvider[] = ["coingecko", "dexpaprik
 
 const MINUTE = 60 * 1000;
 
+// A full 65-protocol pass would exceed the 150-second budget at the provider's existing pacing.
+export const SHARD_B_DEFILLAMA_SLICE_COUNT = 3;
+export const SHARD_B_DEFILLAMA_INTERVAL_MS = 120 * MINUTE;
+
 /**
  * Per-provider refresh policy.
  *

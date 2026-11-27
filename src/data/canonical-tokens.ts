@@ -1,3 +1,5 @@
+import { shardBTokens } from "./shard-b-tokens.ts";
+
 import { demoTokens } from "./demo-tokens.ts";
 import { onchainTokenMappings } from "./onchain-token-mappings.ts";
 import { nativeTokenIds } from "./coingecko-token-mappings.ts";
@@ -328,13 +330,15 @@ const retiredCanonicalSymbols = new Set([
   "WAXP", "WOO", "XCH", "XDC", "XMR", "XNO", "XRD", "YGG", "ZETA", "ZIL", "ZORA",
 ]);
 
-export const canonicalTokens: CanonicalTokenDefinition[] = [
+const shardATokens: CanonicalTokenDefinition[] = [
   ...originalTwenty,
   ...additionalThirty,
   ...phase15Fifty,
   ...phase16OneThirtyEight,
 ].filter((token) => !retiredCanonicalSymbols.has(token.symbol.toUpperCase()))
   .map((token) => ({ ...token, shard: "a" }));
+
+export const canonicalTokens: CanonicalTokenDefinition[] = [...shardATokens, ...shardBTokens];
 export const additionalCanonicalTokens = additionalThirty;
 export const phase15CanonicalTokens = phase15Fifty;
 export const phase16CanonicalTokens = phase16OneThirtyEight;

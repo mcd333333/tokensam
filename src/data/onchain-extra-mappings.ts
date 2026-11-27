@@ -1,3 +1,5 @@
+import { shardBTokens } from "./shard-b-tokens.ts";
+
 /**
  * On-chain identities for tokens that the primary mapping (onchain-token-mappings.ts) never curated, so
  * they can have DEX pool data from DexPaprika.
@@ -10,7 +12,7 @@
  */
 export type ExtraOnchainMapping = { tokenId: string; canonicalChainId: string; network: string; tokenAddress: string };
 
-export const extraOnchainMappings: ExtraOnchainMapping[] = [
+const originalExtraOnchainMappings: ExtraOnchainMapping[] = [
   { tokenId: "base-kaito", canonicalChainId: "base", network: "base", tokenAddress: "0x98d0baa52b2d063e780de12f615f963fe8537553" },
   { tokenId: "bnb-chain-aster", canonicalChainId: "bnb-chain", network: "bsc", tokenAddress: "0x000ae314e2a2172a039b26378814c252734f556a" },
   { tokenId: "bnb-chain-tko", canonicalChainId: "bnb-chain", network: "bsc", tokenAddress: "0x9f589e3eabe42ebc94a44727b3f3531c0c877809" },
@@ -52,4 +54,15 @@ export const extraOnchainMappings: ExtraOnchainMapping[] = [
   { tokenId: "solana-pump", canonicalChainId: "solana", network: "solana", tokenAddress: "pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn" },
   { tokenId: "solana-trump", canonicalChainId: "solana", network: "solana", tokenAddress: "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN" },
   { tokenId: "tron-jst", canonicalChainId: "tron", network: "tron", tokenAddress: "TCFLL5dx5ZJdKnWuesXxi1VPwjLVmWZZy9" },
+];
+
+const shardBIds = new Set(shardBTokens.map((token) => token.id));
+export const extraOnchainMappings: ExtraOnchainMapping[] = [
+  ...originalExtraOnchainMappings.filter((mapping) => !shardBIds.has(mapping.tokenId)),
+  ...shardBTokens.flatMap((token) => token.dexPaprikaNetwork && token.contractAddress ? [{
+    tokenId: token.id,
+    canonicalChainId: token.chainId,
+    network: token.dexPaprikaNetwork,
+    tokenAddress: token.contractAddress,
+  }] : []),
 ];

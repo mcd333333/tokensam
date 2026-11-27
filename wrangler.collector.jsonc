@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "token-samurai-collector-b",
+  "main": "cloudflare/collector-entry.ts",
+  "compatibility_date": "2026-11-27",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "alias": { "server-only": "./node_modules/server-only/empty.js" },
+  "triggers": { "crons": ["*/5 * * * *", "0 4 * * *"] },
+  "keep_vars": true,
+  "vars": {
+    "TOKEN_SHARD": "b",
+    "COINGECKO_API_PLAN": "demo",
+    "REFRESH_URL": "https://app.internal"
+  },
+  "placement": { "region": "aws:ap-northeast-1" },
+  "limits": { "cpu_ms": 300000 },
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": true, "persist": true } }
+}

@@ -310,6 +310,7 @@ function normalizeDefiLlamaHistory(
   protocol: ProtocolPayload,
   collectedAt = new Date().toISOString(),
   now = new Date(collectedAt),
+  historyDays = HISTORY_DAYS,
 ): { snapshot: ProviderSnapshot | null; skipReason: string | null } {
   const recordId = recordIdOf(protocol);
   if (recordId !== asset.recordId) {
@@ -319,7 +320,7 @@ function normalizeDefiLlamaHistory(
     };
   }
   const series = Array.isArray(protocol.tvl) ? protocol.tvl : [];
-  const cutoffSeconds = Math.floor(now.getTime() / 1000) - HISTORY_DAYS * 24 * 60 * 60;
+  const cutoffSeconds = Math.floor(now.getTime() / 1000) - historyDays * 24 * 60 * 60;
   const tvlWithinWindow = series.filter(
     (point) => isNumber(point.date) && point.date >= cutoffSeconds && point.date <= now.getTime() / 1000,
   );
@@ -345,7 +346,7 @@ function normalizeDefiLlamaHistory(
           currentChainTvls: protocol.currentChainTvls ?? null,
           tvl: points,
         },
-        retentionNote: `DeFiLlama protocol identity and one real TVL point per UTC day within the ${HISTORY_DAYS}-day normalization window are retained. Older TVL points and per-token/per-chain breakdowns are omitted to keep the raw snapshot bounded.`,
+        retentionNote: `DeFiLlama protocol identity and one real TVL point per UTC day within the ${historyDays}-day normalization window are retained. Older TVL points and per-token/per-chain breakdowns are omitted to keep the raw snapshot bounded.`,
       },
       observations: points.map((point) =>
         observation(
@@ -466,6 +467,7 @@ export class DefiLlamaFundamentalsProvider implements MarketDataProvider {
   /** Explicit history collection (backfill): one /protocol request per protocol. */
   async fetchHistorySnapshots(
     assets: DefiLlamaProtocolAsset[],
+    historyDays = HISTORY_DAYS,
   ): Promise<{
     snapshots: ProviderSnapshot[];
     skipped: { tokenId: string; reason: string }[];
@@ -483,7 +485,7 @@ export class DefiLlamaFundamentalsProvider implements MarketDataProvider {
         );
         const collectedAt = this.now().toISOString();
         const { snapshot, skipReason } = protocol
-          ? normalizeDefiLlamaHistory(asset, protocol, collectedAt, this.now())
+          ? normalizeDefiLlamaHistory(asset, protocol, collectedAt, this.now(), historyDays)
           : { snapshot: null, skipReason: `DeFiLlama has no protocol record for slug "${asset.externalAssetId}".` };
         if (snapshot) snapshots.push(snapshot);
         else skipped.push({ tokenId: asset.tokenId, reason: skipReason ?? "No usable history." });

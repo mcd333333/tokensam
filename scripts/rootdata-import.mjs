@@ -1,18 +1,24 @@
 import fs from "node:fs";
+import { shardBTokens } from "../src/data/shard-b-tokens.ts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const envFile = path.resolve(process.env.ROOTDATA_ENV_FILE || path.join(ROOT, ".env.local"));
 const args = new Set(process.argv.slice(2));
+const shardB = args.has("--shard=b");
+const curatedProjects = new Map(shardBTokens.map((token) => [token.id, token]));
+const expectedTokenCount = shardB ? shardBTokens.length : 154;
+const expectedUnmatched = shardB ? 0 : 6;
+const creditBuffer = shardB ? 25 : 50;
 const outputArg = process.argv.find((arg) => arg.startsWith("--output="));
-const outputPath = path.resolve(outputArg?.slice("--output=".length) || path.join(ROOT, "exports", "rootdata-token-profiles.json"));
+const outputPath = path.resolve(outputArg?.slice("--output=".length) || path.join(ROOT, "exports", shardB ? "rootdata-shard-b-profiles.json" : "rootdata-token-profiles.json"));
 const partialPath = `${outputPath}.partial`;
 const applyToSupabase = args.has("--apply");
 const resume = args.has("--resume");
 const applyExportArg = process.argv.find((arg) => arg.startsWith("--apply-export="));
 const REFRESH_INTERVAL_DAYS = 14;
-const EXPECTED_MATCHES = 148;
+const EXPECTED_MATCHES = expectedTokenCount - expectedUnmatched;
 
 const aliasProjectIds = new Map(Object.entries({
   ZRX: 1222,
@@ -197,12 +203,12 @@ async function applyRows(rows) {
 async function applyExistingExport(exportFile) {
   const parsed = JSON.parse(fs.readFileSync(path.resolve(exportFile), "utf8"));
   if (parsed.source !== "RootData Open API"
-    || parsed.token_count !== 154
+    || parsed.token_count !== expectedTokenCount
     || parsed.matched_count !== EXPECTED_MATCHES
-    || parsed.unmatched_count !== 6
+    || parsed.unmatched_count !== expectedUnmatched
     || !Array.isArray(parsed.entries)
     || parsed.entries.length !== EXPECTED_MATCHES) {
-    throw new Error("Export did not match the expected 154-token / 148-profile RootData snapshot.");
+    throw new Error(`Export did not match the expected ${expectedTokenCount}-token / ${EXPECTED_MATCHES}-profile RootData snapshot.`);
   }
 
   const tokens = await getTokens();
@@ -222,6 +228,9 @@ async function applyExistingExport(exportFile) {
     if (!Number.isInteger(projectId) || projectId <= 0 || tokenIds.has(tokenId) || projectIds.has(projectId)) {
       throw new Error("Export contains an invalid or duplicate token / RootData project ID.");
     }
+    if (shardB && curatedProjects.get(tokenId)?.rootDataProjectId !== projectId) {
+      throw new Error(`Export token ${tokenId} does not match its curated RootData project.`);
+    }
     tokenIds.add(tokenId);
     projectIds.add(projectId);
   }
@@ -240,11 +249,17 @@ async function main() {
   console.log(`RootData plan: ${quotaBefore.level}; credits available: ${quotaBefore.credits}.`);
 
   const tokens = await getTokens();
-  if (tokens.length !== 154) throw new Error(`Expected 154 app tokens; found ${tokens.length}. Refusing to use a stale token list.`);
+  if (tokens.length !== expectedTokenCount) throw new Error(`Expected ${expectedTokenCount} app tokens; found ${tokens.length}. Refusing to use a stale token list.`);
 
   const matches = [];
   const unresolved = [];
   for (const [index, token] of tokens.entries()) {
+    if (shardB) {
+      const curated = curatedProjects.get(token.id);
+      if (!curated || curated.chainId !== token.chain_id) throw new Error(`Unexpected shard B token ${token.id}.`);
+      matches.push({ token, project_id: curated.rootDataProjectId, name: token.name, match_method: "curated project ID" });
+      continue;
+    }
     const symbol = String(token.symbol).toUpperCase();
     if (unmatchedSymbols.has(symbol)) {
       unresolved.push({ token_id: token.id, name: token.name, symbol: token.symbol, reason: "previously unconfirmed" });
@@ -266,12 +281,15 @@ async function main() {
     throw new Error(`Expected ${EXPECTED_MATCHES} unique confirmed RootData projects; got ${matches.length}. No paid profile calls were made.`);
   }
 
-  const neededCredits = matches.length * 2;
-  if (quotaBefore.credits < neededCredits + 50) {
-    throw new Error(`Need ${neededCredits} credits plus a 50-credit buffer; only ${quotaBefore.credits} are available. No paid profile calls were made.`);
+  const matchedIds = new Map(matches.map((match) => [match.token.id, match.project_id]));
+  const entriesByTokenId = new Map(loadExistingPartial()
+    .filter((entry) => matchedIds.get(entry.token_id) === entry.rootdata_project_id)
+    .map((entry) => [entry.token_id, entry]));
+  const neededCredits = (matches.length - entriesByTokenId.size) * 2;
+  if (quotaBefore.credits < neededCredits + creditBuffer) {
+    throw new Error(`Need ${neededCredits} credits plus a ${creditBuffer}-credit buffer; only ${quotaBefore.credits} are available. No paid profile calls were made.`);
   }
 
-  const entriesByTokenId = new Map(loadExistingPartial().map((entry) => [entry.token_id, entry]));
   for (const [index, match] of matches.entries()) {
     if (entriesByTokenId.has(match.token.id)) continue;
     let profile;

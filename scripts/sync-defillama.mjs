@@ -22,6 +22,11 @@ loadLocalEnvironment();
 // Default: current TVL, fees, and revenue (what the scheduled refresh collects).
 // --history: dated 90-day TVL history from /protocol/{slug} (large payloads; run explicitly).
 const mode = process.argv.includes("--history") ? "history" : "current";
+const daysArg = process.argv.find((arg) => arg.startsWith("--days="));
+const historyDays = daysArg ? Number(daysArg.slice("--days=".length)) : undefined;
+if (historyDays !== undefined && (!Number.isInteger(historyDays) || historyDays < 1 || historyDays > 90)) {
+  throw new Error("--days must be an integer from 1 to 90.");
+}
 
 try {
   const { getDefiLlamaConfig } = await import("../src/lib/providers/defillama.ts");
@@ -30,11 +35,12 @@ try {
   getDefiLlamaConfig();
   const { createSupabaseAdminClient } = await import("../src/lib/supabase/admin.ts");
   const { runDefiLlamaCollection } = await import("../src/lib/providers/run-defillama-collection.ts");
-  const result = await runDefiLlamaCollection(createSupabaseAdminClient(), { mode });
+  const result = await runDefiLlamaCollection(createSupabaseAdminClient(), { mode, historyDays });
   console.log(`DeFiLlama ${mode} collection completed.`);
   console.log(`Curated protocols mapped: ${result.mappedProtocols}; returned: ${result.returnedProtocols}.`);
   console.log(`Raw records stored: ${result.rawRecords}; normalized observations stored: ${result.observations}.`);
   console.log(`Requests: ${result.requests}; retried: ${result.retriedRequests}; slowest: ${result.slowestRequest}.`);
+  for (const item of result.failed) console.error(`Failed ${item.tokenId}: ${item.reason}`);
   for (const item of result.skipped) console.log(`Skipped ${item.tokenId}: ${item.reason}`);
   if (result.unavailable.length > 0) {
     console.log(`Unavailable protocol metrics: ${result.unavailable.length}.`);

@@ -1,3 +1,5 @@
+import { shardBTokens } from "./shard-b-tokens.ts";
+
 /**
  * Curated project-to-protocol associations, not token-level DeFiLlama IDs.
  * DeFiLlama's endpoints identify protocol records. Their metrics describe the
@@ -11,7 +13,7 @@
  * aggregates every sub-protocol DeFiLlama lists under it, and a child record
  * is one sub-protocol only. Neither is ever substituted for the other.
  */
-export const defillamaProtocolMappings = [
+const originalProtocolMappings = [
   {
     tokenId: "aave-aave",
     chainId: "ethereum",
@@ -232,6 +234,23 @@ export const defillamaProtocolMappings = [
     relationship: "ZRO governance token associated with LayerZero; DeFiLlama's parent record aggregates LayerZero V1 and V2 across chains; protocol-wide metrics, not ZRO-token activity",
   },
 ] as const;
+
+const shardBIds = new Set(shardBTokens.map((token) => token.id));
+export const defillamaProtocolMappings = [
+  ...originalProtocolMappings.filter((mapping) => !shardBIds.has(mapping.tokenId)),
+  ...shardBTokens.flatMap((token) => {
+    const protocol = token.defiLlama;
+    return protocol ? [{
+      tokenId: token.id,
+      chainId: token.chainId,
+      externalAssetId: protocol.slug,
+      recordId: protocol.recordId,
+      recordKind: protocol.recordKind,
+      protocolName: protocol.protocolName,
+      relationship: `${token.symbol} is associated with the ${protocol.protocolName} protocol record.`,
+    }] : [];
+  }),
+];
 
 export const DEFILLAMA_PROTOCOL_METRIC_NOTE =
   "Protocol-level DeFiLlama metric associated by explicit project mapping; it is not a token-level metric or a valuation of the token.";

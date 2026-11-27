@@ -4,6 +4,7 @@ import { extraOnchainMappings } from "./onchain-extra-mappings.ts";
 import { dexPaprikaNetwork } from "../lib/providers/dexpaprika-pools.ts";
 
 const canonicalIds = new Set(canonicalTokens.map((token) => token.id));
+const shardAIds = new Set(canonicalTokens.filter((token) => token.shard === "a").map((token) => token.id));
 
 export type OnchainAsset = { tokenId: string; chainId: string; network: string; tokenAddress: string };
 
@@ -14,7 +15,7 @@ export type OnchainAsset = { tokenId: string; chainId: string; network: string; 
  */
 export const dexPoolAssets: OnchainAsset[] = [
   ...onchainTokenMappings
-    .filter((mapping) => mapping.dexChainId && mapping.tokenAddress && canonicalIds.has(mapping.tokenId) && dexPaprikaNetwork(mapping.dexChainId))
+    .filter((mapping) => mapping.dexChainId && mapping.tokenAddress && shardAIds.has(mapping.tokenId) && dexPaprikaNetwork(mapping.dexChainId))
     .map((mapping) => ({
       tokenId: mapping.tokenId,
       chainId: mapping.canonicalChainId,

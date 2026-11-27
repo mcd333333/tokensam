@@ -1,3 +1,5 @@
+import { shardBTokens } from "./shard-b-tokens.ts";
+
 /** Explicit CoinGecko IDs verified against /coins/list; ticker lookup is never used. */
 export const coingeckoTokenIds: Record<string, string> = {
   "ethereum-eth": "ethereum",
@@ -258,10 +260,12 @@ export const coingeckoTokenIds: Record<string, string> = {
   "bnb-chain-tko": "tokocrypto",
   "tron-jst": "just",
   "ethereum-ff": "falcon-finance-ff",
+  ...Object.fromEntries(shardBTokens.map((token) => [token.id, token.coinGeckoId])),
 };
 
 /** Native assets use the schema's separate chain-scoped native identity. */
 export const nativeTokenIds = new Set([
+  ...shardBTokens.filter((token) => token.isNative).map((token) => token.id),
   "ethereum-eth",
   "bitcoin-btc",
   "solana-sol",

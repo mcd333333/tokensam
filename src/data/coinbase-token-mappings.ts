@@ -1,3 +1,5 @@
+import { shardBTokens } from "./shard-b-tokens.ts";
+
 /**
  * Curated Coinbase spot-product mappings, used only for the live price and 24-hour change shown by the
  * dashboard's browser ticker (see src/app/api/live-prices/route.ts). Binance, which this replaced there,
@@ -128,4 +130,5 @@ export const coinbaseProducts: Record<string, string> = {
   "xrp-xrp": "XRP-USD",
   "zcash-zec": "ZEC-USD",
   "zksync-zk": "ZK-USD",
+  ...Object.fromEntries(shardBTokens.flatMap((token) => token.coinbaseProduct ? [[token.id, token.coinbaseProduct]] : [])),
 };

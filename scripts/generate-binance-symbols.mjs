@@ -2,10 +2,10 @@
 // mapping in src/data/binance-token-mappings.ts. Run with: pnpm binance:symbols
 import { writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const { binanceSymbols } = await import(resolve(root, "src/data/binance-token-mappings.ts"));
+const { binanceSymbols } = await import(pathToFileURL(resolve(root, "src/data/binance-token-mappings.ts")).href);
 const symbols = Object.values(binanceSymbols).sort();
 
 writeFileSync(resolve(root, "cloudflare/refresh-scheduler/src/binance-symbols.ts"), `// GENERATED -- do not edit by hand.

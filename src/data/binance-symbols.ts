@@ -1,6 +1,7 @@
+import { shardBTokens } from "./shard-b-tokens.ts";
+
 /**
- * The curated Binance spot-symbol map on its own, with no imports, so the browser can use it for the direct
- * live-price feed (src/lib/ui/binance-direct-feed.ts) without bundling the whole canonical token list.
+ * The curated Binance spot-symbol map for the direct browser live-price feed and server collection.
  * Everything about how and why these entries were chosen is documented in binance-token-mappings.ts, which
  * re-exports this constant: import it from either place.
  */
@@ -155,4 +156,5 @@ export const binanceSymbols: Record<string, string> = {
   "bnb-chain-tko": "TKOUSDT",
   "tron-jst": "JSTUSDT",
   "ethereum-ff": "FFUSDT",
+  ...Object.fromEntries(shardBTokens.flatMap((token) => token.binanceSymbol ? [[token.id, token.binanceSymbol]] : [])),
 };

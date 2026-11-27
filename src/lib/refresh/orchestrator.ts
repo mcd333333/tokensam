@@ -1,5 +1,7 @@
+import { SHARD_B_DEFILLAMA_INTERVAL_MS, SHARD_B_DEFILLAMA_SLICE_COUNT } from "./config.ts";
 import { getDefiLlamaConfig } from "../providers/defillama.ts";
 import { runCoinGeckoCollection } from "../providers/run-coingecko-collection.ts";
+import { collectionShard } from "../../data/collection-shard.ts";
 import { repairCoinGeckoDailyGaps } from "../providers/repair-coingecko-daily-gaps.ts";
 import { repairDefiLlamaDailyGaps } from "../providers/repair-defillama-daily-gaps.ts";
 import { runDefiLlamaCollection } from "../providers/run-defillama-collection.ts";
@@ -71,7 +73,9 @@ export const defaultCollectors: Record<ProviderStep, CollectorDefinition> = {
       }
     },
     collect: async (client, options) => {
-      const collected = await runDefiLlamaCollection(client, options);
+      const shard = collectionShard().shard;
+      const slice = shard === "b" ? Math.floor(Date.now() / SHARD_B_DEFILLAMA_INTERVAL_MS) % SHARD_B_DEFILLAMA_SLICE_COUNT : undefined;
+      const collected = await runDefiLlamaCollection(client, { ...options, slice });
       if (await getThrottleLevel(client) === "critical") {
         return { ...collected, gapRepairSkipped: "quota throttle: critical" };
       }
@@ -205,6 +209,10 @@ function summarize(result: Record<string, unknown>): Record<string, unknown> {
 
 export function isProviderDue(step: ProviderStep, lastSuccessAt: string | undefined, now: Date): boolean {
   if (!lastSuccessAt) return true;
+  if (step === "defillama" && collectionShard().shard === "b") {
+    // Run each rotating slice at most once in its two-hour UTC slot.
+    return Math.floor(now.getTime() / SHARD_B_DEFILLAMA_INTERVAL_MS) > Math.floor(Date.parse(lastSuccessAt) / SHARD_B_DEFILLAMA_INTERVAL_MS);
+  }
   return now.getTime() - Date.parse(lastSuccessAt) >= REFRESH_POLICY[step].intervalMs - DUE_TOLERANCE_MS;
 }
 

@@ -1,5 +1,6 @@
 import { canonicalTokens } from "./canonical-tokens.ts";
 import type { CoverageReason } from "./provider-coverage.ts";
+import { shardBTokens } from "./shard-b-tokens.ts";
 import { binanceSymbols } from "./binance-symbols.ts";
 
 /**
@@ -39,6 +40,10 @@ export { binanceSymbols };
  * price, which is exactly what the fallback exists for.
  */
 export const binanceUnmapped: Record<string, { reason: CoverageReason; detail: string }> = {
+  ...Object.fromEntries(shardBTokens.flatMap((token) => token.binanceSymbol ? [] : [[token.id, {
+    reason: "provider_does_not_support_token",
+    detail: "No verified Binance USDT spot pair. The live feed uses this asset’s verified Coinbase product.",
+  }]] as const)),
   "ethereum-usdt": {
     reason: "provider_does_not_support_token",
     detail: "USDT is the quote currency of every symbol used here, so Binance lists no USDTUSDT spot market to price it against.",

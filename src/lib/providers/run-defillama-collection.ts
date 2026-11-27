@@ -1,5 +1,6 @@
 import { collectionShard } from "../../data/collection-shard.ts";
 import { defillamaProtocolMappings } from "../../data/defillama-protocol-mappings.ts";
+import { SHARD_B_DEFILLAMA_SLICE_COUNT } from "../refresh/config.ts";
 import { persistProviderSnapshots } from "./persist-snapshots.ts";
 import { DefiLlamaFundamentalsProvider, getDefiLlamaConfig, type DefiLlamaProtocolAsset } from "./defillama.ts";
 
@@ -19,6 +20,8 @@ export async function runDefiLlamaCollection(
   client: ReturnType<typeof import("../supabase/admin").createSupabaseAdminClient>,
   options: {
     mode?: "current" | "history";
+    slice?: number;
+    historyDays?: number;
     /** Restrict collection to these canonical tokens (representative tests); default is every curated protocol. */
     tokenIds?: string[];
     env?: Record<string, string | undefined>;
@@ -32,7 +35,10 @@ export async function runDefiLlamaCollection(
   const mode = options.mode ?? "current";
   const { tokenIds } = collectionShard(options.env);
   const shardMappings = defillamaProtocolMappings.filter((mapping) => tokenIds.has(mapping.tokenId));
-  const selected = shardMappings.filter((mapping) => !options.tokenIds || options.tokenIds.includes(mapping.tokenId));
+  const selected = shardMappings.filter((mapping, index) =>
+    (options.slice === undefined || index % SHARD_B_DEFILLAMA_SLICE_COUNT === options.slice)
+    && (!options.tokenIds || options.tokenIds.includes(mapping.tokenId)),
+  );
   const assets: DefiLlamaProtocolAsset[] = selected.map((mapping) => ({
     tokenId: mapping.tokenId,
     chainId: mapping.chainId,
@@ -54,7 +60,7 @@ export async function runDefiLlamaCollection(
   // MarketDataProvider interface's Promise<ProviderSnapshot[]> return type, so its
   // failures are read from provider.lastFetchFailures instead of its return value.
   const { snapshots, skipped, failed } = mode === "history"
-    ? await provider.fetchHistorySnapshots(assets)
+    ? await provider.fetchHistorySnapshots(assets, options.historyDays)
     : { snapshots: await provider.fetchSnapshots(assets), skipped: [] as { tokenId: string; reason: string }[], failed: provider.lastFetchFailures };
   if (snapshots.length === 0) {
     throw new Error("DeFiLlama returned no protocol records for the curated mappings.");
@@ -112,6 +118,7 @@ export async function runDefiLlamaCollection(
     provider: "defillama",
     mode,
     mappedProtocols: shardMappings.length,
+    attemptedProtocols: selected.length,
     returnedProtocols: persistableSnapshots.length,
     unavailable,
     skipped,

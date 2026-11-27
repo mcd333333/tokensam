@@ -14,7 +14,7 @@ function loadLocalEnvironment() {
 }
 
 // Usage: pnpm backfill:coingecko [--tokens=bitcoin-btc,uniswap-uni] [--days=30] [--metrics=price_usd,market_cap_usd,volume_24h_usd] [--dry-run]
-// Manual and bounded: 2 CoinGecko requests per token, paced like the live collector.
+// Manual and bounded: one CoinGecko request per token before retries, paced like the live collector.
 const args = process.argv.slice(2);
 const tokensArg = args.find((arg) => arg.startsWith("--tokens="));
 const tokenIds = tokensArg ? tokensArg.slice("--tokens=".length).split(",").map((value) => value.trim()).filter(Boolean) : undefined;
@@ -33,14 +33,14 @@ try {
   const { createSupabaseAdminClient } = await import("../src/lib/supabase/admin.ts");
   const { runCoinGeckoBackfill, MAX_BACKFILL_TOKENS } = await import("../src/lib/providers/run-coingecko-backfill.ts");
   const { MIN_REQUEST_INTERVAL_MS } = await import("../src/lib/providers/coingecko.ts");
-  const { canonicalTokens } = await import("../src/data/canonical-tokens.ts");
+  const { collectionShard } = await import("../src/data/collection-shard.ts");
   const client = createSupabaseAdminClient();
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   // MAX_BACKFILL_TOKENS caps a single call; auto-chunk the full universe (or an explicit
   // --tokens list) into batches that size instead of requiring the caller to split it
   // manually. Sequential (not parallel), same pacing as the live collector.
-  let allIds = tokenIds ?? canonicalTokens.map((token) => token.id);
+  let allIds = tokenIds ?? collectionShard().tokens.map((token) => token.id);
 
   if (!tokenIds) {
     // Backfill the current production token universe. Do not use day-count
