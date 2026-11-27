@@ -7,6 +7,7 @@ import { coinbaseProducts } from "../src/data/coinbase-token-mappings.ts";
 import { coingeckoTokenIds } from "../src/data/coingecko-token-mappings.ts";
 import { defillamaProtocolMappings } from "../src/data/defillama-protocol-mappings.ts";
 import { dexPoolAssets } from "../src/data/onchain-identity.ts";
+import { DefiLlamaFundamentalsProvider } from "../src/lib/providers/defillama.ts";
 import { collectionShard } from "../src/data/collection-shard.ts";
 
 const a = collectionShard({ TOKEN_SHARD: "a" });
@@ -30,3 +31,20 @@ assert.ok(b.tokens.every((token) => token.shard === "b"));
 assert.equal(new Set([...a.tokenIds, ...b.tokenIds]).size, canonicalTokens.length);
 assert.throws(() => collectionShard({ TOKEN_SHARD: "unknown" }), /TOKEN_SHARD must be a or b/);
 console.log("PASS collection shards preserve the production universe and have disjoint token IDs");
+
+const provider = new DefiLlamaFundamentalsProvider({
+  baseUrl: "https://defillama.test",
+  writtenPermissionReference: "test",
+  allowMissingCurrentMetrics: true,
+  sleep: async () => {},
+  fetchImpl: async (url) => {
+    if (url.pathname.startsWith("/tvl/")) return Response.json(123);
+    return new Response("Fees for example not found, please visit /overview/fees to see available protocols", { status: 400 });
+  },
+});
+const [snapshot] = await provider.fetchSnapshots([{ tokenId: "example", chainId: "ethereum", externalAssetId: "example", recordId: "1" }]);
+assert.deepEqual(snapshot.observations.map(({ metricId, status, value }) => [metricId, status, value]), [
+  ["tvl_usd", "available", 123], ["fees_24h_usd", "unavailable", null], ["revenue_24h_usd", "unavailable", null],
+]);
+assert.deepEqual(provider.lastFetchFailures, []);
+console.log("PASS a shard B protocol keeps current TVL when DeFiLlama has no fees or revenue summary");

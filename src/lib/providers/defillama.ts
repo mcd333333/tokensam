@@ -90,6 +90,7 @@ async function getJson<T>(
     timeoutMs: number;
     /** A 404 means "no such record" for this path: return null instead of failing the run. */
     allowNotFound?: boolean;
+    allowMissingCurrentMetrics?: boolean;
   },
 ): Promise<{ body: T | null; attempts: number }> {
   const url = new URL(path, options.baseUrl);
@@ -125,6 +126,14 @@ async function getJson<T>(
       }
     }
     if (response.status === 404 && options.allowNotFound) return { body: null, attempts: attempt };
+    if (response.status === 400 && options.allowMissingCurrentMetrics) {
+      const message = (await response.text().catch(() => "")).trim();
+      const feePath = "/summary/fees/";
+      const noFees = url.pathname.startsWith(feePath)
+        && message.startsWith(`Fees for ${decodeURIComponent(url.pathname.slice(feePath.length))} not found`);
+      const noTvl = url.pathname.startsWith("/tvl/") && /^protocol not found\.?$/i.test(message);
+      if (noFees || noTvl) return { body: null, attempts: attempt };
+    }
     const retryable = response.status === 429 || response.status >= 500;
     if (!retryable || attempt === MAX_ATTEMPTS) {
       throw new DefiLlamaApiError(
@@ -391,6 +400,7 @@ export class DefiLlamaFundamentalsProvider implements MarketDataProvider {
     fetchImpl?: typeof fetch;
     sleep?: (durationMs: number) => Promise<void>;
     now?: () => Date;
+    allowMissingCurrentMetrics?: boolean;
   }) {
     if (!options.writtenPermissionReference.trim()) {
       throw new Error("DeFiLlama written permission reference is required before collection.");
@@ -419,6 +429,7 @@ export class DefiLlamaFundamentalsProvider implements MarketDataProvider {
         sleep: (ms) => this.sleep(ms),
         timeoutMs,
         allowNotFound,
+        allowMissingCurrentMetrics: this.options.allowMissingCurrentMetrics,
       });
       entry.attempts = attempts;
       return body;

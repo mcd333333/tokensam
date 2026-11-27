@@ -33,7 +33,7 @@ export async function runDefiLlamaCollection(
   // This is intentionally checked before network calls or database writes.
   const config = getDefiLlamaConfig(options.env);
   const mode = options.mode ?? "current";
-  const { tokenIds } = collectionShard(options.env);
+  const { shard, tokenIds } = collectionShard(options.env);
   const shardMappings = defillamaProtocolMappings.filter((mapping) => tokenIds.has(mapping.tokenId));
   const selected = shardMappings.filter((mapping, index) =>
     (options.slice === undefined || index % SHARD_B_DEFILLAMA_SLICE_COUNT === options.slice)
@@ -50,6 +50,7 @@ export async function runDefiLlamaCollection(
     fetchImpl: options.fetchImpl,
     sleep: options.sleep,
     now: options.now,
+    allowMissingCurrentMetrics: shard === "b" && mode === "current",
   });
 
   // Fetch all provider responses before changing Supabase. Both fetch methods isolate
