@@ -8,9 +8,12 @@ export const FRESHNESS_PROVIDERS: FreshnessProvider[] = ["coingecko", "dexpaprik
 
 const MINUTE = 60 * 1000;
 
-// A full 65-protocol pass would exceed the 150-second budget at the provider's existing pacing.
-export const SHARD_B_DEFILLAMA_SLICE_COUNT = 3;
-export const SHARD_B_DEFILLAMA_INTERVAL_MS = 120 * MINUTE;
+// A full 65-protocol pass would exceed the 150-second budget at the provider's existing pacing (one request in flight, 1.1 s
+// apart, three requests per protocol: about 7 s per protocol). Three slices of ~22 protocols took 94-155 s and timed out on
+// 2026-11-28 04:00 UTC, so shard B uses five slices of ~13 protocols (about 90 s). Five 72-minute slots still refresh every
+// protocol every 6 hours, the same as shard A's DeFiLlama interval.
+export const SHARD_B_DEFILLAMA_SLICE_COUNT = 5;
+export const SHARD_B_DEFILLAMA_INTERVAL_MS = 72 * MINUTE;
 
 /**
  * Per-provider refresh policy.

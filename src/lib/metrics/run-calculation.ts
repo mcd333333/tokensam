@@ -101,6 +101,24 @@ async function readTokens(client: SupabaseAdminClient): Promise<TokenInput[]> {
   }
 }
 
+export const STATEMENT_TIMEOUT_RETRY_DELAY_MS = 2_000;
+
+/**
+ * Retries a read once when PostgREST cancels it for exceeding the API role's 8 s statement timeout. Both metric-input RPCs take
+ * 50-80 ms with warm caches but over a second from cold storage (measured 2026-11-28), and on the free tier a cold read that
+ * coincides with other disk work occasionally passes 8 s: 10 metrics failures in 72 h on the original project and 2 on shard B.
+ * The first attempt leaves the pages cached, so the retry is fast. Any other error, or a second timeout, is thrown unchanged.
+ */
+export async function retryOnStatementTimeout<T>(read: () => Promise<T>, sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!(error instanceof Error) || !/statement timeout/i.test(error.message)) throw error;
+    await sleep(STATEMENT_TIMEOUT_RETRY_DELAY_MS);
+    return read();
+  }
+}
+
 /**
  * Both reads below call dedicated RPCs (20261007160000_metrics_calc_server_side_collapse)
  * instead of observation-reads.ts's readLatestObservations/readObservationWindow: those
@@ -127,13 +145,13 @@ async function readTokens(client: SupabaseAdminClient): Promise<TokenInput[]> {
 async function readObservations(client: SupabaseAdminClient, tokenIds: string[], now: Date): Promise<ObservationInput[]> {
   const since = new Date(now.getTime() - LATEST_READ_WINDOW_MS).toISOString();
   const [{ rows: latest }, { rows: history }] = await Promise.all([
-    readPages<ObservationInput>((from, to) => client.rpc("metrics_latest_inputs", {
+    retryOnStatementTimeout(() => readPages<ObservationInput>((from, to) => client.rpc("metrics_latest_inputs", {
       p_token_ids: tokenIds,
       p_providers: LATEST_INPUTS.map((input) => input.providerId),
       p_metrics: LATEST_INPUTS.map((input) => input.metricId),
       p_since: since,
-    }).range(from, to), "read latest metric inputs (rpc)"),
-    readPages<ObservationInput>((from, to) => client.rpc("metrics_series_inputs", {
+    }).range(from, to), "read latest metric inputs (rpc)")),
+    retryOnStatementTimeout(() => readPages<ObservationInput>((from, to) => client.rpc("metrics_series_inputs", {
       p_token_ids: tokenIds,
       p_providers: SERIES_INPUTS.map((series) => series.providerId),
       p_metrics: SERIES_INPUTS.map((series) => series.metricId),
@@ -141,7 +159,7 @@ async function readObservations(client: SupabaseAdminClient, tokenIds: string[],
       p_horizon_hours: 24,
       p_tolerance_hours: 6,
       p_max_lookback_days: SERIES_LOOKBACK_DAYS,
-    }).range(from, to), "read metric series inputs (rpc)"),
+    }).range(from, to), "read metric series inputs (rpc)")),
   ]);
   recordApproxRead(client, latest);
   recordApproxRead(client, history);

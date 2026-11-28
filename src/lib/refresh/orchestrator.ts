@@ -210,7 +210,7 @@ function summarize(result: Record<string, unknown>): Record<string, unknown> {
 export function isProviderDue(step: ProviderStep, lastSuccessAt: string | undefined, now: Date): boolean {
   if (!lastSuccessAt) return true;
   if (step === "defillama" && collectionShard().shard === "b") {
-    // Run each rotating slice at most once in its two-hour UTC slot.
+    // Run each rotating slice at most once in its UTC slot (SHARD_B_DEFILLAMA_INTERVAL_MS).
     return Math.floor(now.getTime() / SHARD_B_DEFILLAMA_INTERVAL_MS) > Math.floor(Date.parse(lastSuccessAt) / SHARD_B_DEFILLAMA_INTERVAL_MS);
   }
   return now.getTime() - Date.parse(lastSuccessAt) >= REFRESH_POLICY[step].intervalMs - DUE_TOLERANCE_MS;
