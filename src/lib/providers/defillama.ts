@@ -397,6 +397,7 @@ export class DefiLlamaFundamentalsProvider implements MarketDataProvider {
     fetchImpl?: typeof fetch;
     sleep?: (durationMs: number) => Promise<void>;
     now?: () => Date;
+    allowMissingCurrentMetrics?: boolean;
   };
 
   constructor(options: {
