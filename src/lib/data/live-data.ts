@@ -320,9 +320,9 @@ function changeOverHorizon(
 /**
  * A day built from raw readings (no stored daily summary yet) needs at least this many of them, so a day that was only
  * partly collected (an outage, or the day collection began) cannot stand in for a full-day average. Collection runs
- * every 15 minutes, about 96 a day; 72 is three quarters of that.
+ * every 20 minutes, about 72 a day; 54 is three quarters of that (it was 72 of 96 at the earlier 15-minute cadence).
  */
-export const MIN_RAW_READINGS_PER_DAY = 72;
+export const MIN_RAW_READINGS_PER_DAY = 54;
 
 /** Completed UTC-day values, using stored means or point-in-time snapshots after retention rolls a day up. */
 function dailyAverageSeries(

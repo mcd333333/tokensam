@@ -48,8 +48,8 @@ export async function GET(request: Request): Promise<Response> {
     // Worker tick, so this whole monitoring block -- ~5-6 Supabase round trips, all pure
     // overhead on top of whatever runDataRefresh itself did -- only runs when something
     // was actually due this tick (or on a forced/manual call, which wants full detail).
-    // The shortest REFRESH_POLICY interval is 15 minutes (coingecko), so this
-    // still checks at least that often: "every ~15 min" instead of every 5, cutting this
+    // The shortest REFRESH_POLICY interval is 20 minutes (coingecko), so this
+    // still checks at least that often: "every ~20 min" instead of every 5, cutting this
     // block's own invocation count by roughly two-thirds without widening how long a real
     // threshold crossing could go unnoticed by more than one due-cycle.
     let databaseSizeBytes: number | null = null;

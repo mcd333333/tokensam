@@ -42,7 +42,11 @@ export const SHARD_B_DEFILLAMA_INTERVAL_MS = 72 * MINUTE;
  * 300 s maxDuration: 150 s + 90 s = 240 s.
  */
 export const REFRESH_POLICY: Record<FreshnessProvider, { label: string; intervalMs: number; staleAfterMs: number; timeoutMs: number }> = {
-  coingecko: { label: "CoinGecko", intervalMs: 15 * MINUTE, staleAfterMs: 3 * 60 * MINUTE, timeoutMs: 140_000 },
+  // 20 minutes (was 15 until 2026-11-29): 2 /coins/markets calls per run x 72 runs/day is about 4,320 calls a month per
+  // project, which with the exchange-volume cap (3,800) leaves about 1,900 of the Demo plan's 10,000 for gap repair and
+  // retries. At 15 minutes the original project ran out of calls on 2026-11-28. Prices on the site stream live from
+  // Coinbase/Binance, so this cadence only affects market cap, volume, supply and chart detail.
+  coingecko: { label: "CoinGecko", intervalMs: 20 * MINUTE, staleAfterMs: 3 * 60 * MINUTE, timeoutMs: 140_000 },
   // Binance is no longer a refresh-pipeline provider step: its live price/24h change is
   // fetched directly at render time instead (see fetchLiveBinanceObservations in
   // live-data.ts), the same way the client-side flashing ticker already worked (see

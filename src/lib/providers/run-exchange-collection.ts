@@ -14,7 +14,7 @@ export const EXCHANGE_REFRESH_AFTER_MS = 22 * 60 * 60 * 1000;
 export const LOGO_BACKFILL_CUTOFF_MS = Date.parse("2026-11-12T13:15:00Z");
 /**
  * Hard monthly ceiling on tickers calls. The Demo plan allows ~10,000 calls/month and the
- * /coins/markets refresh uses ~5,800 of them (2 calls x 96 runs x 30 days), so this leaves margin.
+ * /coins/markets refresh uses ~4,320 of them (2 calls x 72 runs x 30 days, at the 20-minute cadence), so this leaves margin.
  * A full daily pass is one call per token (~154 -> ~4,600/month); the cap makes the collector
  * stretch some tokens past one day rather than ever starving the price refresh.
  */

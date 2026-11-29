@@ -246,11 +246,11 @@ test("cadence: providers are due by their own interval, with tolerance for cron 
   const now = new Date("2026-09-25T12:00:00.000Z");
   const at = (minutes) => new Date(now.getTime() - minutes * 60_000).toISOString();
   assert.equal(isProviderDue("coingecko", undefined, now), true, "first-ever refresh with no lastSuccessAt remains due");
-  assert.equal(isProviderDue("coingecko", at(12), now), false, "15-minute provider is not due before 13 minutes");
-  assert.equal(isProviderDue("coingecko", at(13), now), true, "15-minute provider is due at 13 minutes");
-  assert.equal(isProviderDue("coingecko", at(15), now), true);
-  assert.equal(isProviderDue("defillama_coins", at(27), now), false, "30-minute provider is not due before 28 minutes");
-  assert.equal(isProviderDue("defillama_coins", at(28), now), true, "30-minute provider is due at 28 minutes");
+  assert.equal(isProviderDue("coingecko", at(17), now), false, "20-minute provider is not due before 18 minutes");
+  assert.equal(isProviderDue("coingecko", at(18), now), true, "20-minute provider is due at 18 minutes");
+  assert.equal(isProviderDue("coingecko", at(20), now), true);
+  assert.equal(isProviderDue("defillama_coins", at(57), now), false, "60-minute provider is not due before 58 minutes");
+  assert.equal(isProviderDue("defillama_coins", at(58), now), true, "60-minute provider is due at 58 minutes");
   assert.equal(isProviderDue("defillama", at(357), now), false, "6-hour provider is not due before 5h58m");
   assert.equal(isProviderDue("defillama", at(358), now), true, "DeFiLlama refreshes every 6 hours, due at 5h58m");
 });

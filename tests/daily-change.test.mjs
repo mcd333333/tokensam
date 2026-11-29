@@ -10,9 +10,9 @@ const chains = [{ id: "ethereum", name: "Ethereum" }];
 const dayStart = Date.parse("2026-11-12T00:00:00.000Z");
 const asOf = dayStart + 10 * 3_600_000;
 
-/** Raw 15-minute readings for one completed UTC day (daysAgo = 1 is yesterday). */
+/** Raw 20-minute readings for one completed UTC day (daysAgo = 1 is yesterday). */
 const readings = (daysAgo, count, marketCap, volume, startId) => Array.from({ length: count }, (_, i) => {
-  const at = new Date(dayStart - daysAgo * 86_400_000 + i * 15 * 60_000).toISOString();
+  const at = new Date(dayStart - daysAgo * 86_400_000 + i * 20 * 60_000).toISOString();
   const base = { token_id: token.id, chain_id: token.chain_id, provider_id: "coingecko", status: "available", observed_at: at, collected_at: at, note: null };
   return [
     { ...base, id: startId + i * 2, metric_id: "market_cap_usd", value: marketCap, source_field: "market_cap" },
@@ -21,20 +21,25 @@ const readings = (daysAgo, count, marketCap, volume, startId) => Array.from({ le
 }).flat();
 
 test("a day with no stored daily summary is built from its raw readings, so the market-cap and volume/market-cap changes appear", () => {
-  const out = buildDashboardTokens([token], chains, [...readings(2, 96, 100, 10, 1000), ...readings(1, 96, 110, 11, 2000)], asOf)[0];
+  const out = buildDashboardTokens([token], chains, [...readings(2, 72, 100, 10, 1000), ...readings(1, 72, 110, 11, 2000)], asOf)[0];
   assert.ok(Math.abs(out.marketCapChangeDailyAveragePct - 10) < 1e-9, `market cap +10% (got ${out.marketCapChangeDailyAveragePct})`);
   assert.ok(Math.abs(out.volumeToMarketCapChangeDailyAveragePct - (((11 / 110) / (10 / 100)) - 1) * 100) < 1e-9);
 });
 
 test("a day with too few raw readings is not a full-day average, so no change is shown", () => {
-  assert.equal(MIN_RAW_READINGS_PER_DAY, 72);
-  const out = buildDashboardTokens([token], chains, [...readings(2, 96, 100, 10, 1000), ...readings(1, 30, 110, 11, 2000)], asOf)[0];
+  assert.equal(MIN_RAW_READINGS_PER_DAY, 54);
+  const out = buildDashboardTokens([token], chains, [...readings(2, 72, 100, 10, 1000), ...readings(1, 30, 110, 11, 2000)], asOf)[0];
   assert.equal(out.marketCapChangeDailyAveragePct, null);
   assert.equal(out.volumeToMarketCapChangeDailyAveragePct, null);
 });
 
+test("a day with one missed 20-minute reading still counts as a full day", () => {
+  const out = buildDashboardTokens([token], chains, [...readings(2, 71, 100, 10, 1000), ...readings(1, 71, 110, 11, 2000)], asOf)[0];
+  assert.ok(Math.abs(out.marketCapChangeDailyAveragePct - 10) < 1e-9, `market cap +10% (got ${out.marketCapChangeDailyAveragePct})`);
+});
+
 test("days that are not consecutive give no change (a missing day is never bridged)", () => {
-  const out = buildDashboardTokens([token], chains, [...readings(3, 96, 100, 10, 1000), ...readings(1, 96, 110, 11, 2000)], asOf)[0];
+  const out = buildDashboardTokens([token], chains, [...readings(3, 72, 100, 10, 1000), ...readings(1, 72, 110, 11, 2000)], asOf)[0];
   assert.equal(out.marketCapChangeDailyAveragePct, null);
 });
 
