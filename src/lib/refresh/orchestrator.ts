@@ -40,6 +40,11 @@ export const defaultCollectors: Record<ProviderStep, CollectorDefinition> = {
   coingecko: {
     collect: async (client, options) => {
       const collected = await runCoinGeckoCollection(client, options);
+      // The gap audits are the database's largest source of temporary files: on the original project they wrote
+      // about 360 GB of the 542 GB recorded by pg_stat_statements since 2026-10-14, because each one sorts weeks of
+      // readings. They now run on one refresh an hour instead of every refresh (see isGapRepairSlot); a gap is still
+      // found and repaired within the hour.
+      if (!isGapRepairSlot(new Date())) return { ...collected, gapRepair: "not this refresh (runs once an hour)" };
       // At "critical" quota throttle (see quota-tracker.ts) the CoinGecko gap repair does not stop: it
       // runs midnight-only, writing at most one point per metric per day (about 3 rows per affected
       // token, well under 1 MB in total). Skipping it entirely left real outages unrepaired for days,
@@ -205,6 +210,19 @@ async function withTimeout<T>(work: Promise<T>, timeoutMs: number, label: string
 /** Keep step detail small: arrays (missing IDs, unavailable metrics) are stored as counts. */
 function summarize(result: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(result).map(([key, value]) => [key, Array.isArray(value) ? value.length : value]));
+}
+
+/** Minutes at the start of each UTC hour in which a CoinGecko refresh also runs the gap audits and repair. */
+export const GAP_REPAIR_SLOT_MINUTES = REFRESH_POLICY.coingecko.intervalMs / 60_000;
+
+/**
+ * True for the one CoinGecko refresh each hour that runs the gap audits. The window is exactly one CoinGecko interval wide
+ * (20 minutes), and refreshes are a full interval apart (the scheduler ticks every 5 minutes and a refresh is due 2 minutes
+ * early at most, so consecutive refreshes are 20 minutes apart), so each hour has exactly one refresh in the window. If
+ * that refresh is missed, the audits run the following hour.
+ */
+export function isGapRepairSlot(now: Date): boolean {
+  return now.getUTCMinutes() < GAP_REPAIR_SLOT_MINUTES;
 }
 
 export function isProviderDue(step: ProviderStep, lastSuccessAt: string | undefined, now: Date): boolean {

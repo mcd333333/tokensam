@@ -4,6 +4,7 @@ import { collectionShard } from "../src/data/collection-shard.ts";
 import { defillamaProtocolMappings } from "../src/data/defillama-protocol-mappings.ts";
 import { REFRESH_POLICY, SHARD_B_DEFILLAMA_INTERVAL_MS, SHARD_B_DEFILLAMA_SLICE_COUNT } from "../src/lib/refresh/config.ts";
 import { STATEMENT_TIMEOUT_RETRY_DELAY_MS, retryOnStatementTimeout } from "../src/lib/metrics/run-calculation.ts";
+import { GAP_REPAIR_SLOT_MINUTES, isGapRepairSlot, isProviderDue } from "../src/lib/refresh/orchestrator.ts";
 
 const cases = [];
 function test(name, run) { cases.push({ name, run }); }
@@ -63,6 +64,32 @@ test("each slice fits the DeFiLlama budget at its pacing with room to spare", ()
 
 test("a day divides into whole rotations, so the slot-to-slice order is the same every day", () => {
   assert.equal((24 * HOUR) % SHARD_B_DEFILLAMA_INTERVAL_MS, 0);
+});
+
+// ---- CoinGecko gap audits: once an hour ----
+test("the gap-audit window is one CoinGecko interval wide at the start of each UTC hour", () => {
+  assert.equal(GAP_REPAIR_SLOT_MINUTES, 20);
+  assert.equal(isGapRepairSlot(new Date("2026-12-02T10:00:30Z")), true);
+  assert.equal(isGapRepairSlot(new Date("2026-12-02T10:19:59Z")), true);
+  assert.equal(isGapRepairSlot(new Date("2026-12-02T10:20:00Z")), false);
+  assert.equal(isGapRepairSlot(new Date("2026-12-02T10:55:30Z")), false);
+});
+
+test("refreshes on the 5-minute scheduler land in the window exactly once an hour, wherever the cycle starts", () => {
+  for (let offsetMinutes = 0; offsetMinutes < 60; offsetMinutes += 5) {
+    // Simulate a day of 5-minute ticks, refreshing whenever CoinGecko is due.
+    const start = Date.parse("2026-12-02T00:00:30Z") + offsetMinutes * 60_000;
+    let last; const perHour = new Map();
+    for (let t = start; t < start + 24 * 60 * 60_000; t += 5 * 60_000) {
+      const now = new Date(t);
+      if (!isProviderDue("coingecko", last, now)) continue;
+      last = now.toISOString();
+      if (isGapRepairSlot(now)) perHour.set(now.getUTCHours(), (perHour.get(now.getUTCHours()) ?? 0) + 1);
+    }
+    const counts = [...perHour.values()];
+    assert.ok(perHour.size >= 23, `offset ${offsetMinutes}: audits in ${perHour.size} of 24 hours`);
+    assert.ok(counts.every((n) => n === 1), `offset ${offsetMinutes}: at most one audit per hour (${counts.join(",")})`);
+  }
 });
 
 let failures = 0;
