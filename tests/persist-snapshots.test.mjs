@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { persistProviderSnapshots } from "../src/lib/providers/persist-snapshots.ts";
+import { SQL_TOKEN_FILTER_MAX_TOKENS, persistProviderSnapshots } from "../src/lib/providers/persist-snapshots.ts";
 import { createFakeSupabase } from "./support/fake-supabase.mjs";
 
 const cases = [];
@@ -118,6 +118,31 @@ test("existingKeysLookup: token filtering now happens in JS (not SQL), but dedup
     "our-token-b is inserted: unrelated tokens' rows never suppress a different token's genuinely new observation");
   assert.equal(db.rows("token_metric_observations").filter((row) => row.token_id.startsWith("unrelated-token-")).length, 1200,
     "unrelated tokens' pre-existing rows are read but never written to or duplicated");
+});
+
+test("a small batch asks the database only for its own tokens, so another token's rows in a wide time range are never fetched", async () => {
+  // DexPaprika saves 6 tokens at a time and its rows carry old timestamps, so the observed_at window spans years. With only the
+  // provider filter, all 2,500 rows of other tokens came back (3 pages); with the token filter only this batch's rows do.
+  const foreign = Array.from({ length: 2500 }, (_, index) => existingRow(index + 1, `other-token-${index}`, "price_usd", observedAt(30)));
+  const ours = existingRow(2501, "our-token", "price_usd", observedAt(30));
+  const db = createFakeSupabase({ seed: { token_metric_observations: [...foreign, ours] } });
+  const wide = snapshot("our-token", observedAt(30)); // same key as `ours`: a duplicate
+  wide.observations.push({ ...wide.observations[0], metricId: "dex_price_low_24h_usd", observedAt: "2024-05-15T10:54:26.000Z" });
+  const result = await persistProviderSnapshots(db.client, [wide]);
+  const selects = db.calls.filter((call) => call.table === "token_metric_observations" && call.op === "select").length;
+  assert.equal(selects, 1, "one page, not three");
+  assert.equal(result.observations, 1, "the duplicate price row is skipped; the old-timestamp row is new and inserted");
+  assert.equal(db.rows("token_metric_observations").filter((row) => row.token_id === "our-token").length, 2);
+});
+
+test("a batch of many tokens is not filtered by token in SQL (the full-universe CoinGecko save)", async () => {
+  assert.equal(SQL_TOKEN_FILTER_MAX_TOKENS, 25);
+  const tokens = Array.from({ length: SQL_TOKEN_FILTER_MAX_TOKENS + 1 }, (_, index) => `batch-token-${index}`);
+  const foreign = Array.from({ length: 1500 }, (_, index) => existingRow(index + 1, `other-token-${index}`, "price_usd", observedAt(40)));
+  const db = createFakeSupabase({ seed: { token_metric_observations: foreign } });
+  await persistProviderSnapshots(db.client, tokens.map((token) => snapshot(token, observedAt(40))));
+  const selects = db.calls.filter((call) => call.table === "token_metric_observations" && call.op === "select").length;
+  assert.ok(selects >= 2, `unfiltered: the other tokens' 1,500 rows take at least 2 pages (${selects})`);
 });
 
 let failures = 0;

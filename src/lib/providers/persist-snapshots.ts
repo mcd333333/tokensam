@@ -6,6 +6,8 @@ type SupabaseAdminClient = ReturnType<
 >;
 
 const CHUNK_SIZE = 500;
+/** Batches of at most this many tokens are also filtered by token_id in SQL when looking for already-stored observations. */
+export const SQL_TOKEN_FILTER_MAX_TOKENS = 25;
 const RAW_RECORD_MAX_BATCH_BYTES = 200_000;
 const RAW_RECORD_MAX_BATCH_ROWS = 25;
 
@@ -232,15 +234,23 @@ export async function persistProviderSnapshots(
   // `token_id` membership (unchanged semantics: still every one of `tokenIds`) is instead checked
   // in JS against a Set, which is O(1) per row instead of Postgres's O(m) linear array scan.
   const tokenIdSet = new Set(tokenIds);
+  // A batch of a few tokens (DexPaprika saves 6 at a time) must be filtered in SQL too. Its rows can carry old observed_at
+  // values (pool creation and last-trade times back to 2024), so the observed_at window is years wide and, with only the
+  // provider as a filter, every one of the provider's rows came back and was discarded in JS: on shard B (18,790 DexPaprika
+  // rows) that was about 19 pages of ~160 KB for every save, 1,045 reads and ~150 MB of Supabase egress a day. A short
+  // token list is cheap for Postgres to match and returns only the rows that can actually be duplicates.
+  const filterTokensInSql = tokenIds.length <= SQL_TOKEN_FILTER_MAX_TOKENS;
   let cursorId = 0;
   for (;;) {
-    const { data, error } = await withSignal(client
+    let query = client
       .from("token_metric_observations")
       .select("id, token_id, chain_id, metric_id, observed_at, window_days")
       .in("provider_id", providerIds)
       .gte("observed_at", startAt)
       .lte("observed_at", endAt)
-      .gt("id", cursorId)
+      .gt("id", cursorId);
+    if (filterTokensInSql) query = query.in("token_id", tokenIds);
+    const { data, error } = await withSignal(query
       .order("id", { ascending: true })
       .limit(1000));
     assertNoError(error, "check existing observations");
