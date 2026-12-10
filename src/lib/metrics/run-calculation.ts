@@ -171,16 +171,63 @@ type ExistingCalculatedRow = { id: number; token_id: string; chain_id: string; m
 const TOUCH_BATCH_SIZE = 1000;
 
 /**
+ * Asks the database which of `rows` already match a stored row (same token, chain, metric, input_fingerprint and calculation
+ * version). Returns each match as the row's index in `rows` plus the stored id, or null when the function is missing, errors,
+ * or answers with anything unexpected, in which case the caller reads the stored fingerprints itself.
+ */
+async function matchUnchangedOnServer(client: SupabaseAdminClient, rows: CalculatedMetricRow[]): Promise<{ index: number; id: number }[] | null> {
+  try {
+    const { data, error } = await client.rpc("calculated_metric_unchanged", {
+      p_rows: rows.map((row) => ({
+        token_id: row.token_id,
+        chain_id: row.chain_id,
+        metric_id: row.metric_id,
+        input_fingerprint: row.input_fingerprint,
+        calculation_version: row.calculation_version,
+      })),
+    });
+    if (error || !data || typeof data !== "object") return null;
+    const { ords, ids } = data as { ords?: unknown; ids?: unknown };
+    if (!Array.isArray(ords) || !Array.isArray(ids) || ords.length !== ids.length) return null;
+    const matches: { index: number; id: number }[] = [];
+    for (let i = 0; i < ords.length; i += 1) {
+      const index = Number(ords[i]) - 1; // positions come back 1-based
+      const id = Number(ids[i]);
+      if (!Number.isInteger(index) || index < 0 || index >= rows.length || !Number.isFinite(id)) return null;
+      matches.push({ index, id });
+    }
+    return matches;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Splits freshly calculated rows into those that differ from what is stored and those that are
  * identical apart from calculated_at. input_fingerprint hashes every input (source observation ids
  * and values, raw record ids, result, status, reason, details) plus the calculation version, so an
  * equal fingerprint and version means the stored row is already correct. A failed read of the
  * stored fingerprints just treats every row as changed (the previous full-upsert behaviour).
  */
-async function splitUnchangedRows(client: SupabaseAdminClient, rows: CalculatedMetricRow[]) {
+export async function splitUnchangedRows(client: SupabaseAdminClient, rows: CalculatedMetricRow[]) {
   const changed: CalculatedMetricRow[] = [];
   const unchangedIds: number[] = [];
   const unchangedRows: CalculatedMetricRow[] = [];
+
+  // Preferred path: the database compares the fingerprints and returns only which rows match (see
+  // 20261211090000_calculated_metric_unchanged_rpc.sql). Reading every stored fingerprint back was about 1.1 MB per run, ~107 MB
+  // a day, more than half of this project's Supabase egress. The rows go up (upload is not billed); about 46 KB comes back.
+  const matched = await matchUnchangedOnServer(client, rows);
+  if (matched) {
+    const unchangedAt = new Map(matched.map((match) => [match.index, match.id]));
+    rows.forEach((row, index) => {
+      const id = unchangedAt.get(index);
+      if (id === undefined) changed.push(row);
+      else { unchangedIds.push(id); unchangedRows.push(row); }
+    });
+    return { changed, unchangedIds, unchangedRows };
+  }
+
   let existing: Map<string, ExistingCalculatedRow> | null = null;
   try {
     const { rows: stored, missing } = await readPages<ExistingCalculatedRow>(
